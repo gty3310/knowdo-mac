@@ -1,0 +1,80 @@
+# 在 GitHub 的 macOS 机器上编译 KnowDoMac：推到 main、开 PR、或手动触发时运行。
+# 用途：线上（Linux）会话改完代码推上来，由这里替代本机 xcodebuild 做编译检查，并产出可下载的 .app。
+name: macOS build
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 选用机器上最新的 Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode_*.app | sort -V | tail -1)
+          echo "使用 $XC"
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+
+      - name: 密钥红线自查（仓库里不许出现 secret key）
+        run: |
+          if git grep -n "sb_secret_" -- . ':!.github/workflows/macos-build.yml'; then
+            echo "::error::仓库里出现了 sb_secret_，立即停手并报告"; exit 1
+          fi
+
+      # Secrets.swift 不入库。配置了仓库 Actions secret SUPABASE_PUBLISHABLE_KEY 就用它（产物可登录同步）；
+      # 没配就用占位值，只做编译检查，产物连不上云端。
+      - name: 生成 Secrets.swift
+        env:
+          SB_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          KEY="${SB_KEY:-sb_publishable_CI_PLACEHOLDER}"
+          case "$KEY" in sb_publishable_*) ;; *) echo "::error::只允许 publishable key"; exit 1;; esac
+          cat > KnowDoMac/Secrets.swift <<SWIFT
+          // CI 生成，不入库
+          enum Secrets {
+              static let supabaseURL = "https://xkksqsxdluokehdhisau.supabase.co"
+              static let supabaseKey = "$KEY"
+          }
+          SWIFT
+          if [ -z "$SB_KEY" ]; then echo "::notice::未配置 SUPABASE_PUBLISHABLE_KEY，产物只用于编译检查，无法登录同步"; fi
+
+      - name: 编译（Release）
+        run: |
+          set -o pipefail
+          xcodebuild -project KnowDoMac.xcodeproj -target KnowDoMac -configuration Release \
+            SYMROOT="$PWD/build" CODE_SIGN_IDENTITY="-" build | tee build.log | grep -E "error:|warning: .*deprecated|\*\* BUILD" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" build.log
+
+      - name: 打包 .app
+        run: |
+          SHORT=$(git rev-parse --short HEAD)
+          ditto -c -k --keepParent build/Release/KnowDoMac.app "KnowDoMac-$SHORT.zip"
+          echo "ZIP=KnowDoMac-$SHORT.zip" >> "$GITHUB_ENV"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KnowDoMac-${{ github.sha }}
+          path: ${{ env.ZIP }}
+          retention-days: 14
+
+      - name: 失败时附上编译日志
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log-${{ github.sha }}
+          path: build.log
+          if-no-files-found: ignore

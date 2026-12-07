@@ -31,9 +31,22 @@ final class SupabaseBackend: SyncBackend {
         let uid = await MainActor.run { SupabaseAuth.shared.userId }
         guard let uid else { throw AuthError.notLoggedIn }
         let extra = await extraColsAvailable()
-        let rows = data.tasks.map { SupabaseTaskRow(from: $0, userId: uid, withExtraCols: extra) }
+        let dirty = SubtaskDirty.ids
+        let rows = data.tasks.map {
+            SupabaseTaskRow(from: $0, userId: uid, withExtraCols: extra, includeSubtasks: dirty.contains($0.id))
+        }
         let body = try JSONEncoder().encode(rows)
         _ = try await SupabaseHTTP.shared.restUpsert(path: "/rest/v1/tasks", body: body)
+        // 写成功：清掉已写出的子任务脏标记（写的过程中又改过的保留）
+        let written = Dictionary(data.tasks.filter { dirty.contains($0.id) }.map { ($0.id, $0.extras["subtasks"]) },
+                                 uniquingKeysWith: { a, _ in a })
+        if !written.isEmpty {
+            await MainActor.run {
+                let current = Dictionary(SyncManager.shared.tasks.filter { written[$0.id] != nil }
+                    .map { ($0.id, $0.extras["subtasks"]) }, uniquingKeysWith: { a, _ in a })
+                SubtaskDirty.clear(written: written, current: current)
+            }
+        }
     }
 
     func readBack() async throws -> BackendData {
@@ -172,7 +185,7 @@ struct SupabaseTaskRow: Codable {
     var deadline_time: String?      // 额外列，服务端没有时不带
     var actual_minutes: Int?
     private var withExtraCols = false
-    var subtasks: [JSONValue]?          // 子任务列：只有本地带有子任务数据时才写出（用户在 Mac 编辑过或云端读回的原样）
+    var subtasks: [JSONValue]?          // 子任务列：读时有列才有值；写时只对本机编辑过子任务的任务带上
 
     private enum CodingKeys: String, CodingKey {
         case id, user_id, title, note, scenarios, deadline, `repeat`, duration_minutes, priority,
@@ -180,7 +193,7 @@ struct SupabaseTaskRow: Codable {
              done_dates, deleted, next_start_at, created_at, updated_at, deadline_time, actual_minutes, subtasks
     }
 
-    init(from item: TaskItem, userId: String, withExtraCols: Bool) {
+    init(from item: TaskItem, userId: String, withExtraCols: Bool, includeSubtasks: Bool = false) {
         id = item.id
         user_id = userId
         title = item.title
@@ -204,7 +217,8 @@ struct SupabaseTaskRow: Codable {
         updated_at = nil
         deadline_time = item.deadlineTime
         actual_minutes = item.actualMinutes
-        subtasks = item.extras["subtasks"]?.arrayValue   // 本地有子任务数据才写（含用户清空后的 []），没有就不碰云端列
+        // 只有本机编辑过子任务（SubtaskDirty）才写这一列；清空写 []。其余任务不带该列，不碰云端子任务
+        subtasks = includeSubtasks ? (item.extras["subtasks"]?.arrayValue ?? []) : nil
         self.withExtraCols = withExtraCols
     }
 

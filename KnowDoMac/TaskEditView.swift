@@ -17,6 +17,8 @@ struct TaskEditView: View {
     @State private var copied: Bool = false
     @State private var newSubtaskTitle: String = ""
     private let isExisting: Bool
+    /// 打开编辑页时的子任务原值；保存时和它比，变了才标脏写回
+    private let originalSubtasks: JSONValue?
 
     static let presetScenarios = [
         "晨读", "上课", "自习", "作业", "家务", "工作",
@@ -26,6 +28,7 @@ struct TaskEditView: View {
     init(task: TaskItem) {
         _draft = State(initialValue: task)
         isExisting = SyncManager.shared.task(id: task.id) != nil
+        originalSubtasks = task.extras["subtasks"]
 
         let parsedDeadline = task.deadline.flatMap { dateFormatter.date(from: $0) }
         _hasDeadline = State(initialValue: parsedDeadline != nil)
@@ -123,6 +126,9 @@ struct TaskEditView: View {
         }
     }
 
+    /// 安卓 TaskEditSheet 的 subtaskLocked：有子任务时总时长不许手改。
+    private var subtaskLocked: Bool { !draft.subtasks.isEmpty }
+
     private var durationSection: some View {
         Section("时长") {
             HStack(spacing: 8) {
@@ -131,8 +137,15 @@ struct TaskEditView: View {
                 TextField("", value: $draft.durationMinutes, format: .number)
                     .frame(width: 64)
                     .multilineTextAlignment(.trailing)
+                    .disabled(subtaskLocked)
                 Stepper("", value: $draft.durationMinutes, in: 1...1440, step: 5)
                     .labelsHidden()
+                    .disabled(subtaskLocked)
+            }
+            if subtaskLocked {
+                Text("有子任务时总时长＝子任务之和，在子任务里改分钟即可")
+                    .font(.system(size: 11))
+                    .foregroundColor(.secondary)
             }
             HStack(spacing: 8) {
                 Text("实际用时（分钟，0 = 未填）")
@@ -308,8 +321,10 @@ struct TaskEditView: View {
             ? timeFormatter.string(from: deadlineTimeDate) : nil
         t.nextStartAt = hasNextStart ? nextStartFormatter.string(from: nextStartDate) : nil
         if t.durationMinutes < 1 { t.durationMinutes = 1 }
+        t.syncDurationFromSubtasks()   // 有子任务时再对齐一次，保证总时长恒等于子任务之和
         if t.actualMinutes < 0 { t.actualMinutes = 0 }
         t.touch()
+        if t.extras["subtasks"] != originalSubtasks { SubtaskDirty.mark(t.id) }
         sync.upsert(t)
         dismiss()
     }

@@ -96,11 +96,12 @@ struct TaskItem: Identifiable, Equatable {
     }
 }
 
-// MARK: - 子任务（只读）
+// MARK: - 子任务
 
 /// 安卓 v1.11.0 的子任务：tasks.subtasks（jsonb）里的 {id, title, minutes}。
-/// Mac 只读展示：原始数组原样放在 extras["subtasks"]（随缓存落盘、不写回云端），
-/// 所以不认识的子字段也不会丢；本 App 从不写 subtasks 列，手机上的子任务不会被 Mac 冲掉。
+/// 原始数组原样放在 extras["subtasks"]（随缓存落盘），不认识的子字段不会丢。
+/// Mac 可编辑；但只有本机真正编辑过子任务的任务才写回 subtasks 列（见 SubtaskDirty），
+/// 其余任务写云端时不带这一列，手机上的子任务新改不会被 Mac 的旧副本冲掉。
 struct Subtask: Identifiable, Equatable {
     var id: String
     var title: String
@@ -120,13 +121,24 @@ extension TaskItem {
 }
 
 extension TaskItem {
+    /// 安卓 subtasksTotalMinutes：逐个取 max(1, minutes) 求和。
+    var subtasksTotalMinutes: Int { subtasks.reduce(0) { $0 + max(1, $1.minutes) } }
+
+    /// 安卓 syncDurationFromSubtasks：有子任务时总时长恒等于子任务之和。
+    mutating func syncDurationFromSubtasks() {
+        if !subtasks.isEmpty { durationMinutes = max(1, subtasksTotalMinutes) }
+    }
+
     /// 编辑子任务：按 id 复用原始对象（不认识的子字段原样保留），只改 title/minutes；空数组也写出，
-    /// 这样云端能被清空。有子任务时总时长＝各子任务分钟之和（安卓口径）。
+    /// 这样云端能被清空。之后对齐总时长。
     mutating func setSubtasks(_ subs: [Subtask]) {
-        let old = Dictionary((extras["subtasks"]?.arrayValue ?? []).compactMap { v -> (String, [String: JSONValue])? in
-            guard case .object(let o) = v, let id = o["id"]?.stringValue else { return nil }
-            return (id, o)
-        }, uniquingKeysWith: { a, _ in a })
+        // 无 id 的旧对象用与 subtasks getter 相同的「任务id#序号」作键，编辑时也能保留其未知字段
+        var old: [String: [String: JSONValue]] = [:]
+        for (i, v) in (extras["subtasks"]?.arrayValue ?? []).enumerated() {
+            guard case .object(let o) = v else { continue }
+            let key = o["id"]?.stringValue ?? "\(id)#\(i)"
+            if old[key] == nil { old[key] = o }
+        }
         extras["subtasks"] = .array(subs.map { st in
             var o = old[st.id] ?? [:]
             o["id"] = .string(st.id)
@@ -134,7 +146,30 @@ extension TaskItem {
             o["minutes"] = .number(Double(st.minutes))
             return .object(o)
         })
-        if !subs.isEmpty { durationMinutes = max(1, subs.reduce(0) { $0 + $1.minutes }) }
+        syncDurationFromSubtasks()
+    }
+}
+
+/// 记下「本机编辑过子任务、尚未成功写回云端」的任务 id（存 UserDefaults，重启不丢）。
+/// 只有这些任务写云端时才带 subtasks 列；写成功后清除。
+enum SubtaskDirty {
+    private static let key = "subtasksDirtyIds"
+
+    static var ids: Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
+    }
+
+    static func mark(_ id: String) {
+        var s = ids; s.insert(id)
+        UserDefaults.standard.set(Array(s), forKey: key)
+    }
+
+    /// written：本次写出的 id → 写出的 subtasks 值。只清掉「当前本地值仍等于写出值」的，
+    /// 写的过程中用户又改了的那条保持脏，下一轮继续写。
+    static func clear(written: [String: JSONValue?], current: [String: JSONValue?]) {
+        var s = ids
+        for (id, v) in written where current[id] == v { s.remove(id) }
+        UserDefaults.standard.set(Array(s), forKey: key)
     }
 }
 

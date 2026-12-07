@@ -196,6 +196,7 @@ final class SyncManager: ObservableObject {
         // 铁律三：按 id 对齐合并，updatedAtMs 新者胜
         let merged = SyncManager.merge(local: tasks, remote: remote.tasks)
         if merged != tasks { tasks = merged }
+        clearSettledSubtaskDirty(merged: merged, remote: remote.tasks)
 
         // 铁律一：签名一致就不回写
         if signature(of: merged) != signature(of: remote.tasks) {
@@ -204,6 +205,18 @@ final class SyncManager: ObservableObject {
         let visible = tasks.filter { !$0.deleted }.count
         accountName = supabaseBackend.displayName
         lastStatus = "已同步 · 共 \(visible) 个任务 · \(timeFormatter.string(from: Date()))"
+    }
+
+    /// 子任务脏标记收口：合并后若某脏任务的子任务已与远端一致（远端赢了合并，或早已写上），
+    /// 就地清掉标记，免得之后只改别的字段也顺带整列写出子任务。只动标记，不影响写不写、何时写。
+    private func clearSettledSubtaskDirty(merged: [TaskItem], remote: [TaskItem]) {
+        let dirty = SubtaskDirty.ids
+        guard !dirty.isEmpty else { return }
+        let remoteSubs = Dictionary(remote.filter { dirty.contains($0.id) }.map { ($0.id, $0.extras["subtasks"]) },
+                                    uniquingKeysWith: { a, _ in a })
+        let mergedSubs = Dictionary(merged.filter { remoteSubs[$0.id] != nil }.map { ($0.id, $0.extras["subtasks"]) },
+                                    uniquingKeysWith: { a, _ in a })
+        SubtaskDirty.clear(written: remoteSubs, current: mergedSubs)
     }
 
     /// 铁律四：写 + 回读校验 id 集合；不一致就并集再补写一次。

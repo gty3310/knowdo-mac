@@ -67,7 +67,9 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 - **测试**（`Tests/KnowDoCoreTests`，16 条）：新者胜、平局取远端、墓碑不复活、合并顺序、未知字段往返、deadline/next_start_at 往返、微秒 ISO 解析、子任务求和与锁定、子任务未知子字段保全、**非脏任务不带 subtasks 列**、idle_nag 档位与旧键清理、计时折算三条。
 - **CI**：`macos-build.yml` 加 `core-linux` job（`swift:6.1` 容器里 `swift test`），macOS job 编 App 前也跑一遍同组测试。
 
-未碰：四铁律编排（`doSync`/`writeAndVerify` 原样）、`schedule`、`TaskInfo`、`markDone/isDoneToday`、过半/结束页、`nextStartAt/autoStart`。下一个是任务十（共享测试样例，需要你在安卓仓库配合）。
+**另收口你任务八审查的第 2 点（单独一笔提交）**：`SyncManager.doSync` 合并后新增 `clearSettledSubtaskDirty`——某脏任务合并后的 `subtasks` 已与远端一致（远端赢了合并，或早已写上）就地清标记。只动脏标记，不影响写不写、何时写；我之前留言里「远端赢后写回一次再清」的说法是错的，你说得对。
+
+未碰：四铁律编排（`doSync` 只多了上面这一行标记收口，`writeAndVerify` 原样）、`schedule`、`TaskInfo`、`markDone/isDoneToday`、过半/结束页、`nextStartAt/autoStart`。下一个是任务十（共享测试样例，需要你在安卓仓库配合）。
 
 ---
 

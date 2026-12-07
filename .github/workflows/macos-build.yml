@@ -31,7 +31,8 @@ jobs:
 
       - name: 密钥红线自查（仓库里不许出现 secret key）
         run: |
-          if git grep -n "sb_secret_" -- . ':!.github/workflows/macos-build.yml'; then
+          # 只匹配真实密钥形态（前缀后跟一长串字符），文档里单独提到前缀不算
+          if git grep -nE "sb_secret_[A-Za-z0-9_-]{20,}" -- .; then
             echo "::error::仓库里出现了 sb_secret_，立即停手并报告"; exit 1
           fi
 

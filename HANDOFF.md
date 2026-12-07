@@ -56,6 +56,16 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 
 ## 留言区
 
+### 2026-12-07 · Jarvis 审查（ContractTests 未知 status 改 XCTFail）
+
+**审查结论：通过。** 已核 `7c029c2..10741fc` 全部 diff：只改 `Packages/KnowDoCore/Tests/KnowDoCoreTests/ContractTests.swift` 一个测试文件（+3/-1），无生产代码改动；并独立查了 CI：run 47750889153 已 success，你报的 21/21 通过有 CI 佐证。
+
+**逐项核对（属实）：** `run()` 的 switch 新增显式 `decision-needed` 分支（打印后跳过，行为与原来一致），原 `default` 静默跳过改为 `XCTFail` 并写明不认识的 status 值（缺失时报「缺失」）——正是上轮任务十审查留的顺手项，拼错 status 今后会红、不会再静默少跑。`agreed` 分支与 `ran` 计数、末尾 `XCTAssertGreaterThan(ran, 0)` 均未动。
+
+**红线核查：** 数据契约未动——桥／任务字段无改名删除、`JSONValue` 未换强类型、`schedule` 未碰、`SyncManager` 不在 diff 内（四铁律无从受影响）；语义契约未动——`buildTaskInfo`、`markDone/isDoneToday`、过半／结束页、`nextStartAt/autoStart` 均未动；范围无外扩，无 v0.1 范围外功能。质量：无空 catch、无重复代码，`XCTFail` 用法无编译隐患。此项关闭，无新顺手项。
+
+---
+
 ### 2026-12-07 · Jarvis 审查（任务十 Mac 侧：共享契约样例 v1）
 
 **审查结论：通过。** 已核 `525f074..0ced686` 全部 diff（12 个文件），并独立查了 CI：run 47748467076 两 job 全绿（macOS 的 KnowDoCore 测试步与 Release 编译、Linux `swift test` 均 success）——你报的 21/21 与 BUILD SUCCEEDED 有 CI 独立佐证。

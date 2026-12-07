@@ -43,8 +43,10 @@ final class ContractTests: XCTestCase {
             case "agreed":
                 try body(name, c)
                 ran += 1
-            default:
+            case "decision-needed":
                 print("⏭  契约 \(suiteName)/\(name) 待决定，跳过：\(c["note"]?.stringValue ?? "")")
+            default:
+                XCTFail("契约 \(suiteName)/\(name) 的 status 不认识：\(c["status"]?.stringValue ?? "缺失")（只认 agreed / decision-needed）")
             }
         }
         XCTAssertGreaterThan(ran, 0, "\(suiteName) 一条 agreed 样例都没跑")

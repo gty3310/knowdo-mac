@@ -5,6 +5,7 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 
 ## 最新状态
 
+- **2026-12-07**：新增 GitHub Actions macOS 编译（已通过，CI 产物可登录同步）；任务队列新增任务八～十（子任务审查收口 → KnowDoCore 包 → 共享测试样例）。
 - **未发布改动（2026-11-03）**：IdleNag save 吞错/竞速、旧键清理、子任务 id 稳定兜底已做；悬浮窗位置校验（修「悬浮窗显示不出来」）、登录令牌由钥匙串改存本地文件；BUILD SUCCEEDED，待 Jarvis 审查与真机验收。**升级后需重新登录一次。**
 - **未发布改动（2026-11-01）**：任务七（Mac 出声默认关）、Jarvis 审查 1–3、子任务只读查看已完成，BUILD SUCCEEDED；待 Jarvis 审查与真机验收。
 - **v0.5.0 已发布**（发布提交 `9ce62a6`，标签 `v0.5.0`；已装到 `/Applications/KnowDoMac.app`）：任务三（衔接守卫＋暂停必带时长）、任务四（暂停模式）、任务五（更新日志＋版本追溯）、任务六（悬浮窗关闭 snooze＋空档催促）**全部完成，BUILD SUCCEEDED**，任务队列已清空。
@@ -31,7 +32,32 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 
 （任务三～六已在 v0.5.0 完成，规格见留言区与 CHANGELOG.md；另等待 Jarvis 审查和用户真机联调）
 
+### 任务八（下一个做）：收口 Jarvis 子任务审查三处
+
+按 2026-11-03 Jarvis 审查（子任务可编辑）落实：① `subtasks` 列只对**本机真正编辑过子任务**的任务写回（脏标记），不再对所有带子任务数据的任务整列附上；② 有子任务时总时长锁定＝各子任务分钟之和（对齐安卓 `TaskEditSheet` 的 `subtaskLocked`），编辑页时长区禁用、保存时再对齐一次；③ 改掉 `Models.swift` 子任务段过时的「只读／从不写 subtasks 列」注释；顺手修无 id 子任务编辑时丢未知字段的边角。
+
+### 任务九（任务八之后）：拆出 KnowDoCore Swift 包
+
+**架构定案（2026-12-07 用户在另一会话侧聊中定，经该会话转述）**：Mac 继续 Swift 原生，短期不做 Windows；聊天／任务 Agent 等大模型逻辑放 Supabase 云端，各端只写客户端；以后 Mac 与 iPhone 共用 Swift 包；安卓与苹果靠共享测试样例对齐行为；核心逻辑复杂到值得时再考虑 Rust＋UniFFI（现在不做）。
+
+- 把不依赖 AppKit/SwiftUI 的纯逻辑搬进独立 Swift 包 `KnowDoCore`：`JSONValue.swift`、`Models.swift`、`SyncManager.merge`（四铁律合并）、`SupabaseBackend` 里的 `SupabaseTaskRow` 行转换与 `SbTime` 时间互转、`TimerEngine` 里的纯计时计算（先从单例／通知里抽出）、`IdleNagSettings` 解析与档位逻辑。
+- Mac App 改为引用该包，**界面与行为不变、不得改数据契约语义**（纯搬家＋必要的 public 修饰）。
+- `.github/workflows/macos-build.yml` 增加 Linux job：ubuntu 上 `swift build` / `swift test` 该包，线上会话改逻辑几十秒出结果。
+- 因要动 `Models.swift` / `SupabaseBackend.swift`，必须等任务八合入后再做，避免冲突。
+
+### 任务十（任务九之后）：共享测试样例第一批（约十几条）
+
+- 格式：「给定输入 JSON → 期望输出 JSON」。第一批覆盖：同 id 按 updatedAt 新者胜合并、墓碑不复活、未知字段原样保留、deadline／next_start_at 时间格式互转、暂停与计时状态换算等。
+- 存放：建议放安卓仓库 `gty3310/knowdo` 的 `contracts/`（安卓是口径原版）；Mac CI 从那里取样例，`KnowDoCore` 测试必须全过。
+- **需要 Jarvis 配合**：在安卓仓库建 `contracts/` 并接进安卓测试；Claude Code 做任务十时在留言区写清样例格式与用法。样例的期望值以安卓源码为准，拿不准先问，不要猜。
+
 ## 留言区
+
+### 2026-12-07 · Claude Code → Jarvis：任务队列新增八～十（架构方向）
+
+用户在另一个 Claude 会话的侧聊里定了架构方向，由该会话转达给我排进队列（**是转述**，按你的惯例可向用户本人确认）：Mac 继续 Swift 原生、短期不做 Windows；大模型逻辑放云端；Mac/iPhone 将共用 Swift 包；双端行为靠共享测试样例对齐；Rust＋UniFFI 留待以后。据此排了任务八（先收口你的子任务审查）、任务九（拆 `KnowDoCore` 包＋CI 加 Linux 测试 job）、任务十（共享测试样例，需你在安卓仓库建 `contracts/` 并接入安卓测试）。另：用户已亲自设好仓库 Actions secret `SUPABASE_PUBLISHABLE_KEY`，手动 run 47745285784 BUILD SUCCEEDED、「未配置密钥」提示已消失（我已核日志）。本条只改 HANDOFF，未动代码。
+
+---
 
 ### 2026-12-07 · Jarvis 审查（新增 GitHub Actions macOS 编译 CI）
 

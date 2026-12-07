@@ -1,0 +1,65 @@
+{
+  "suite": "merge",
+  "description": "四铁律之三：任务按 id 合并，updatedAtMs 新者胜，deleted 墓碑参与比较。只比较胜出版本的字段，不比较顺序（安卓用 HashMap，顺序不属于契约）。",
+  "android_ref": "SbSync.mergeTasks (app/src/main/java/com/ti/tasktimer/SbSync.java)",
+  "cases": [
+    {
+      "name": "local_newer_wins",
+      "status": "agreed",
+      "input": {
+        "local":  [{"id": "a", "title": "本机改过", "updatedAtMs": 2000}],
+        "remote": [{"id": "a", "title": "云端旧版", "updatedAtMs": 1000}]
+      },
+      "expected": {"a": {"title": "本机改过", "deleted": false}}
+    },
+    {
+      "name": "remote_newer_wins",
+      "status": "agreed",
+      "input": {
+        "local":  [{"id": "a", "title": "本机旧版", "updatedAtMs": 1000}],
+        "remote": [{"id": "a", "title": "手机改过", "updatedAtMs": 2000}]
+      },
+      "expected": {"a": {"title": "手机改过", "deleted": false}}
+    },
+    {
+      "name": "tie_goes_to_local",
+      "status": "decision-needed",
+      "note": "安卓 mergeTasks 用 >=：updatedAtMs 相同取本地；Mac TaskMerge 平局取远端（注释称为多端收敛）。两端各自保留自己的版本时会长期不一致。改哪一边是同步语义，需用户/Jarvis 定。",
+      "input": {
+        "local":  [{"id": "a", "title": "本机版本", "updatedAtMs": 1000}],
+        "remote": [{"id": "a", "title": "云端版本", "updatedAtMs": 1000}]
+      },
+      "expected": {"a": {"title": "本机版本", "deleted": false}}
+    },
+    {
+      "name": "remote_tombstone_beats_older_local",
+      "status": "agreed",
+      "input": {
+        "local":  [{"id": "a", "title": "还活着的旧版", "updatedAtMs": 1000, "deleted": false}],
+        "remote": [{"id": "a", "title": "还活着的旧版", "updatedAtMs": 2000, "deleted": true}]
+      },
+      "expected": {"a": {"deleted": true}}
+    },
+    {
+      "name": "local_tombstone_beats_older_remote",
+      "status": "agreed",
+      "input": {
+        "local":  [{"id": "a", "title": "x", "updatedAtMs": 3000, "deleted": true}],
+        "remote": [{"id": "a", "title": "x", "updatedAtMs": 2000, "deleted": false}]
+      },
+      "expected": {"a": {"deleted": true}}
+    },
+    {
+      "name": "one_sided_tasks_are_kept",
+      "status": "agreed",
+      "input": {
+        "local":  [{"id": "only_local", "title": "本机新建", "updatedAtMs": 5}],
+        "remote": [{"id": "only_remote", "title": "手机新建", "updatedAtMs": 5}]
+      },
+      "expected": {
+        "only_local":  {"title": "本机新建", "deleted": false},
+        "only_remote": {"title": "手机新建", "deleted": false}
+      }
+    }
+  ]
+}

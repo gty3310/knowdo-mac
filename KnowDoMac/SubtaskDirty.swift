@@ -22,5 +22,3 @@ enum SubtaskDirty {
         UserDefaults.standard.set(Array(s), forKey: key)
     }
 }
-
-// MARK: - 与桥 JSON 互转（经 JSONValue 手工组装，保证未知字段与 null 的写法与安卓一致）

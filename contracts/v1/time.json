@@ -1,0 +1,19 @@
+{
+  "suite": "time",
+  "description": "云端 timestamptz 与本地时间字符串互转。tz 为执行该组样例时的本机时区；*_to_ts 只比较毫秒值（ISO 字符串的写法两端可以不同，服务端都能解析）。",
+  "android_ref": "SbMapper.parseIsoMs / dateToTs / tsToDate / nextStartToTs / tsToNextStart",
+  "tz": "Asia/Shanghai",
+  "cases": [
+    {"name": "deadline_to_ts", "status": "agreed", "op": "date_to_ts", "input": "2026-12-07", "expected_ms": 1796572800000},
+    {"name": "deadline_empty", "status": "agreed", "op": "date_to_ts", "input": "", "expected_ms": null},
+    {"name": "ts_to_deadline_local_day", "status": "agreed", "op": "ts_to_date", "input": "2026-12-06T16:00:00.000+00:00", "expected": "2026-12-07"},
+    {"name": "ts_to_deadline_previous_day", "status": "agreed", "op": "ts_to_date", "input": "2026-12-06T15:59:59+00:00", "expected": "2026-12-06"},
+    {"name": "next_start_to_ts", "status": "agreed", "op": "next_start_to_ts", "input": "2026-12-07T09:30", "expected_ms": 1796607000000},
+    {"name": "ts_to_next_start_microseconds", "status": "agreed", "op": "ts_to_next_start", "input": "2026-12-07T01:30:00.123456+00:00", "expected": "2026-12-07T09:30"},
+    {"name": "parse_microseconds", "status": "agreed", "op": "parse_iso_ms", "input": "2026-10-24T05:00:00.123456+00:00", "expected_ms": 1792818000123},
+    {"name": "parse_z_suffix", "status": "agreed", "op": "parse_iso_ms", "input": "2026-10-24T05:00:00.123Z", "expected_ms": 1792818000123},
+    {"name": "parse_space_with_offset", "status": "agreed", "op": "parse_iso_ms", "input": "2026-12-07 09:30:00+08:00", "expected_ms": 1796607000000},
+    {"name": "parse_space_without_offset_is_local", "status": "decision-needed", "note": "安卓认 yyyy-MM-dd HH:mm:ss（无时区，按本机时区）；Mac 不认、返回 0。PostgREST 正常不会返回这种形态，是否要求 Mac 补上待定。", "op": "parse_iso_ms", "input": "2026-12-07 09:30:00", "expected_ms": 1796607000000},
+    {"name": "parse_garbage", "status": "agreed", "op": "parse_iso_ms", "input": "garbage", "expected_ms": 0}
+  ]
+}

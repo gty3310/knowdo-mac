@@ -1,0 +1,19 @@
+{
+  "suite": "subtasks",
+  "description": "子任务总时长口径：逐个取 max(1, minutes) 求和；有子任务时任务总时长恒等于此和，无子任务时总时长不动。",
+  "android_ref": "TaskItem.subtasksTotalMinutes / syncDurationFromSubtasks",
+  "cases": [
+    {
+      "name": "sum_with_floor_of_one",
+      "status": "agreed",
+      "input": {"durationMinutes": 30, "subtasks": [{"id": "s1", "title": "a", "minutes": 10}, {"id": "s2", "title": "b", "minutes": 0}, {"id": "s3", "title": "c", "minutes": 3}]},
+      "expected": {"total_minutes": 14, "duration_after_sync": 14}
+    },
+    {
+      "name": "no_subtasks_keeps_duration",
+      "status": "agreed",
+      "input": {"durationMinutes": 30, "subtasks": []},
+      "expected": {"total_minutes": 0, "duration_after_sync": 30}
+    }
+  ]
+}

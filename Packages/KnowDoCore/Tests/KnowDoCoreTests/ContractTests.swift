@@ -1,0 +1,173 @@
+import Foundation
+import XCTest
+@testable import KnowDoCore
+
+/// 跑仓库根目录 contracts/v1 下的共享契约样例（格式见 contracts/README.md）。
+/// status=agreed 必须通过；status=decision-needed 跳过但打印，等用户/Jarvis 定案。
+/// 可用环境变量 KNOWDO_CONTRACTS_DIR 指向别处（例如以后迁到安卓仓库的 contracts/v1）。
+final class ContractTests: XCTestCase {
+
+    // MARK: - 读样例
+
+    private static var contractsDir: URL {
+        if let env = ProcessInfo.processInfo.environment["KNOWDO_CONTRACTS_DIR"], !env.isEmpty {
+            return URL(fileURLWithPath: env)
+        }
+        var u = URL(fileURLWithPath: #filePath)
+        for _ in 0..<5 { u.deleteLastPathComponent() }   // …/Packages/KnowDoCore/Tests/KnowDoCoreTests/本文件 → 仓库根
+        return u.appendingPathComponent("contracts/v1")
+    }
+
+    private struct Suite {
+        let raw: [String: JSONValue]
+        var cases: [[String: JSONValue]] { raw["cases"]?.arrayValue?.compactMap(\.objectValue) ?? [] }
+    }
+
+    private func loadSuite(_ name: String) throws -> Suite {
+        let url = Self.contractsDir.appendingPathComponent("\(name).json")
+        let data = try Data(contentsOf: url)
+        guard let o = try JSONValue.parse(data).objectValue else {
+            throw NSError(domain: "contract", code: 1, userInfo: [NSLocalizedDescriptionKey: "\(name).json 顶层不是对象"])
+        }
+        return Suite(raw: o)
+    }
+
+    /// 遍历一组样例：agreed 交给 body 断言；decision-needed 打印后跳过。返回实际跑了几条。
+    @discardableResult
+    private func run(_ suiteName: String, _ body: (_ name: String, _ c: [String: JSONValue]) throws -> Void) throws -> Int {
+        let suite = try loadSuite(suiteName)
+        var ran = 0
+        for c in suite.cases {
+            let name = c["name"]?.stringValue ?? "?"
+            switch c["status"]?.stringValue {
+            case "agreed":
+                try body(name, c)
+                ran += 1
+            default:
+                print("⏭  契约 \(suiteName)/\(name) 待决定，跳过：\(c["note"]?.stringValue ?? "")")
+            }
+        }
+        XCTAssertGreaterThan(ran, 0, "\(suiteName) 一条 agreed 样例都没跑")
+        return ran
+    }
+
+    private func int64(_ v: JSONValue?) -> Int64? {
+        if case .number(let n)? = v { return Int64(n) }
+        return nil
+    }
+
+    // MARK: - merge
+
+    func testMergeContract() throws {
+        try run("merge") { name, c in
+            let input = c["input"]?.objectValue ?? [:]
+            func tasks(_ k: String) -> [TaskItem] {
+                (input[k]?.arrayValue ?? []).compactMap(\.objectValue).map { TaskItem(jsonObject: $0) }
+            }
+            let merged = TaskMerge.merge(local: tasks("local"), remote: tasks("remote"))
+            let byId = Dictionary(merged.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for (id, exp) in c["expected"]?.objectValue ?? [:] {
+                guard let t = byId[id] else { XCTFail("[\(name)] 缺任务 \(id)"); continue }
+                let fields = exp.objectValue ?? [:]
+                if let title = fields["title"]?.stringValue { XCTAssertEqual(t.title, title, "[\(name)] \(id).title") }
+                if let del = fields["deleted"]?.boolValue { XCTAssertEqual(t.deleted, del, "[\(name)] \(id).deleted") }
+            }
+            XCTAssertEqual(Set(byId.keys), Set((c["expected"]?.objectValue ?? [:]).keys), "[\(name)] 任务集合")
+        }
+    }
+
+    // MARK: - time
+
+    func testTimeContract() throws {
+        let suite = try loadSuite("time")
+        let saved = NSTimeZone.default
+        if let tz = suite.raw["tz"]?.stringValue, let zone = TimeZone(identifier: tz) { NSTimeZone.default = zone }
+        defer { NSTimeZone.default = saved }
+
+        try run("time") { name, c in
+            let input = c["input"]?.stringValue ?? ""
+            switch c["op"]?.stringValue {
+            case "date_to_ts":
+                let ms = SbTime.dateToTs(input).map { SbTime.parseIsoMs($0) }
+                XCTAssertEqual(ms, int64(c["expected_ms"]), "[\(name)]")
+            case "next_start_to_ts":
+                let ms = SbTime.nextStartToTs(input).map { SbTime.parseIsoMs($0) }
+                XCTAssertEqual(ms, int64(c["expected_ms"]), "[\(name)]")
+            case "ts_to_date":
+                XCTAssertEqual(SbTime.tsToDate(input), c["expected"]?.stringValue, "[\(name)]")
+            case "ts_to_next_start":
+                XCTAssertEqual(SbTime.tsToNextStart(input), c["expected"]?.stringValue, "[\(name)]")
+            case "parse_iso_ms":
+                XCTAssertEqual(SbTime.parseIsoMs(input), int64(c["expected_ms"]), "[\(name)]")
+            default:
+                XCTFail("[\(name)] 不认识的 op")
+            }
+        }
+    }
+
+    // MARK: - subtasks
+
+    func testSubtasksContract() throws {
+        try run("subtasks") { name, c in
+            let input = c["input"]?.objectValue ?? [:]
+            var t = TaskItem()
+            t.durationMinutes = input["durationMinutes"]?.intValue ?? 30
+            let subs = input["subtasks"]?.arrayValue ?? []
+            if !subs.isEmpty { t.extras["subtasks"] = .array(subs) }
+            let exp = c["expected"]?.objectValue ?? [:]
+            XCTAssertEqual(t.subtasksTotalMinutes, exp["total_minutes"]?.intValue, "[\(name)] total")
+            t.syncDurationFromSubtasks()
+            XCTAssertEqual(t.durationMinutes, exp["duration_after_sync"]?.intValue, "[\(name)] duration")
+        }
+    }
+
+    // MARK: - idle_nag
+
+    func testIdleNagContract() throws {
+        try run("idle_nag") { name, c in
+            let s = IdleNagSettings(json: c["input"]?.objectValue ?? [:])
+            let exp = c["expected"]?.objectValue ?? [:]
+            if let v = exp["profile"]?.stringValue { XCTAssertEqual(s.profile, v, "[\(name)] profile") }
+            if let v = exp["effective_max_rounds"]?.intValue { XCTAssertEqual(s.effectiveMaxRounds ?? -1, v, "[\(name)] effective_max_rounds") }
+            if let v = exp["nag_active"]?.boolValue { XCTAssertEqual(s.nagActive, v, "[\(name)] nag_active") }
+            if let v = exp["suppress_idle_page"]?.boolValue { XCTAssertEqual(s.suppressIdlePage, v, "[\(name)] suppress_idle_page") }
+            if let v = exp["effective_sound"]?.boolValue { XCTAssertEqual(s.effectiveSound, v, "[\(name)] effective_sound") }
+            if let v = exp["idle_minutes"]?.intValue { XCTAssertEqual(s.idleMinutes, v, "[\(name)] idle_minutes") }
+            if let v = exp["first_repeat_minutes"]?.intValue { XCTAssertEqual(s.secondGapMinutes, v, "[\(name)] first_repeat_minutes") }
+            if let v = exp["repeat_minutes"]?.intValue { XCTAssertEqual(s.laterGapMinutes, v, "[\(name)] repeat_minutes") }
+            if let v = exp["ring_seconds"]?.intValue { XCTAssertEqual(s.ringSeconds, v, "[\(name)] ring_seconds") }
+        }
+    }
+
+    // MARK: - timer_state
+
+    func testTimerStateContract() throws {
+        try run("timer_state") { name, c in
+            let i = c["input"]?.objectValue ?? [:]
+            let exp = c["expected"]?.objectValue ?? [:]
+            let acc = i["accumulated_seconds"]?.intValue ?? 0
+            let dur = i["duration_seconds"]?.intValue ?? 0
+            switch c["op"]?.stringValue {
+            case "remote_running":
+                let started = int64(i["started_at"]) ?? 0
+                let now = int64(i["now"]) ?? 0
+                // Mac 的结束时刻 = 虚拟起点（started_at − accumulated）+ duration
+                let endAt = started - Int64(acc) * 1000 + Int64(dur) * 1000
+                XCTAssertEqual(endAt, int64(exp["end_at"]), "[\(name)] end_at")
+                let r = TimerMath.remoteRunning(startedAtMs: started, accumulated: acc, duration: dur, nowMs: now)
+                XCTAssertEqual(r, .running(elapsed: exp["elapsed_seconds"]?.intValue ?? -1), "[\(name)] elapsed")
+            case "remote_paused":
+                // Mac 镜像暂停时 accumulatedSeconds 直接取远端值，剩余 = planned − accumulated
+                let slot = TimerSlot(taskId: "t", plannedSeconds: dur, accumulatedSeconds: acc, halfFired: false)
+                XCTAssertEqual(Int64(slot.plannedSeconds - slot.accumulatedSeconds) * 1000, int64(exp["remain_ms"]), "[\(name)]")
+            case "push_running":
+                let seg = int64(i["segment_start"]) ?? 0
+                XCTAssertEqual(TimerMath.virtualStartedAt(segmentStartMs: seg, accumulated: acc), int64(exp["started_at"]), "[\(name)] started_at")
+                // 推送 running 时 accumulated 恒为 0（TimerEngine.currentTimerState 未写该键即默认 0）
+                XCTAssertEqual(exp["accumulated_seconds"]?.intValue, 0, "[\(name)]")
+            default:
+                XCTFail("[\(name)] 不认识的 op")
+            }
+        }
+    }
+}

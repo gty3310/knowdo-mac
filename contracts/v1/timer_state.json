@@ -1,0 +1,19 @@
+{
+  "suite": "timer_state",
+  "description": "user_state.timer_state 的换算口径（毫秒为单位，样例取整秒避免取整差）。running：结束时刻 = started_at + (duration - accumulated) × 1000，本机已用 = now - (结束时刻 - duration × 1000)。paused：剩余 = (duration - accumulated) × 1000。推送 running 时 accumulated 恒为 0，started_at 是虚拟起点。",
+  "android_ref": "SbTimerSync.buildLocalState / applyRemote",
+  "cases": [
+    {"name": "remote_running_fresh", "status": "agreed", "op": "remote_running",
+     "input": {"started_at": 1796607000000, "accumulated_seconds": 0, "duration_seconds": 1500, "now": 1796607600000},
+     "expected": {"end_at": 1796608500000, "elapsed_seconds": 600}},
+    {"name": "remote_running_with_accumulated", "status": "agreed", "op": "remote_running",
+     "input": {"started_at": 1796607000000, "accumulated_seconds": 300, "duration_seconds": 1500, "now": 1796607600000},
+     "expected": {"end_at": 1796608200000, "elapsed_seconds": 900}},
+    {"name": "remote_paused_remaining", "status": "agreed", "op": "remote_paused",
+     "input": {"accumulated_seconds": 420, "duration_seconds": 1500},
+     "expected": {"remain_ms": 1080000}},
+    {"name": "push_running_virtual_start", "status": "agreed", "op": "push_running",
+     "input": {"segment_start": 1796607600000, "accumulated_seconds": 600, "duration_seconds": 1500},
+     "expected": {"started_at": 1796607000000, "accumulated_seconds": 0}}
+  ]
+}

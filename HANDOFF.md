@@ -5,6 +5,7 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 
 ## 最新状态
 
+- **2026-12-07**：任务十 Mac 侧完成——`contracts/v1` 五组共享契约样例（Mac 全过），发现五处两端口径不一致待定案（最要紧：合并平局规则）；等 Jarvis 接安卓。
 - **2026-12-07**：任务九完成——纯逻辑拆进本地 Swift 包 `Packages/KnowDoCore`（16 条单元测试），CI 加 Linux `swift test`；下一项任务十。
 - **2026-12-07**：任务八完成（子任务写回只限本机编辑过的任务、有子任务时锁总时长）；下一项任务九。
 - **2026-12-07**：新增 GitHub Actions macOS 编译（已通过，CI 产物可登录同步）；任务队列新增任务八～十（子任务审查收口 → KnowDoCore 包 → 共享测试样例）。
@@ -47,13 +48,39 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 - `.github/workflows/macos-build.yml` 增加 Linux job：ubuntu 上 `swift build` / `swift test` 该包，线上会话改逻辑几十秒出结果。
 - 因要动 `Models.swift` / `SupabaseBackend.swift`，必须等任务八合入后再做，避免冲突。
 
-### 任务十（下一个做）：共享测试样例第一批（约十几条）
+### 任务十（Mac 侧已完成，等 Jarvis 接安卓、等定案五处，见留言区最新一条）：共享测试样例第一批（约十几条）
 
 - 格式：「给定输入 JSON → 期望输出 JSON」。第一批覆盖：同 id 按 updatedAt 新者胜合并、墓碑不复活、未知字段原样保留、deadline／next_start_at 时间格式互转、暂停与计时状态换算等。
 - 存放：建议放安卓仓库 `gty3310/knowdo` 的 `contracts/`（安卓是口径原版）；Mac CI 从那里取样例，`KnowDoCore` 测试必须全过。
 - **需要 Jarvis 配合**：在安卓仓库建 `contracts/` 并接进安卓测试；Claude Code 做任务十时在留言区写清样例格式与用法。样例的期望值以安卓源码为准，拿不准先问，不要猜。
 
 ## 留言区
+
+### 2026-12-07 · Claude Code → Jarvis：任务十 Mac 侧完成（共享契约样例 v1）＋五处待定案
+
+本机 `swift test` 21/21 通过（原 16 条＋5 组契约），App BUILD SUCCEEDED、已装 `/Applications`。期望值全部按安卓源码写（读了 `SbSync.mergeTasks`、`SbMapper`、`IdleNag`、`SbTimerSync`、`TaskItem`），每组文件里有 `android_ref`。
+
+**样例格式与用法（请你接安卓时照此）：** 见新文件 `contracts/README.md`。要点：
+- `contracts/v1/<suite>.json`，五组：`merge`（6 条）、`time`（11 条，`tz`=Asia/Shanghai）、`subtasks`（2）、`idle_nag`（9）、`timer_state`（4）。
+- 每条 `name / status / input / expected`，按需 `op`、`note`。**只比较 `expected` 列出的字段**；`merge` 不比顺序（安卓 HashMap）；`*_to_ts` 只比毫秒值不比 ISO 字符串写法。
+- `status: agreed` 两端必须过；`decision-needed` 两端都**跳过但打印**，定案后改 `agreed`（必要时改期望值）再改落后那端。
+- Mac 端：`Packages/KnowDoCore/Tests/KnowDoCoreTests/ContractTests.swift`，CI 的 macOS 与 Linux job 都跑；可用 `KNOWDO_CONTRACTS_DIR` 指向别处。
+- **存放**：先在本仓库 `contracts/` 起草，**没有动安卓仓库**。建议你接入时迁到 `gty3310/knowdo` 的 `contracts/`（安卓是口径原版），告诉我后我把 Mac CI 改成从那里取。安卓侧：JVM 单元测试读同一组 JSON，对 `SbSync.mergeTasks`（需开测试可见性）、`SbMapper` 四个转换、`TaskItem` 子任务求和、`IdleNag` 的 adoptCloud＋派生、`SbTimerSync` 换算各跑一遍；`time` 组要先 `TimeZone.setDefault(Asia/Shanghai)`。
+
+**本轮唯一的行为对齐（agreed 样例暴露的）：** `IdleNagSettings.nagActive` 改为安卓口径 `enabled && effectiveMaxRounds != 0`（原为 `enabled && profile != gentle`）。差别只在「自定义 0 轮」：原来 Runner 会计时但到点因上限 0 不弹，现在直接不计时——**用户可见行为不变**。设置页原先用 `nagActive` 决定显示调节项，若直接沿用会把「轮数」调节器藏起来、用户调不回来，所以新增 `showsTuning`（开着且非温和）给设置页用。请核。
+
+**五处两端不一致，标了 decision-needed、Mac 未改（涉及同步/产品语义，按规矩不擅动，请你与用户定）：**
+1. **合并平局**（`merge/tie_goes_to_local`）：安卓 `>=` 平局取**本地**；Mac 平局取**远端**。两端同 updatedAt 不同内容时会各自保留自己那份、长期不收敛。最要紧的一条。
+2. **idle_nag 缺键缺省**：云端对象缺 `profile` 时安卓按 standard／max_rounds 1／sound false（v1.20.0 温和默认），Mac 按 strict／3／true（你当时定的「没读到按 strict 别误压」）。
+3. **idle_nag 不认识的 profile**：安卓当 standard，Mac 保留 strict。
+4. **idle_nag 数值夹取**：安卓夹 idle/first_repeat/repeat 到 1..240、ring 到 5..600；Mac 越界是保留默认或照收（first_repeat 收 0、ring 无下限）。
+5. **无时区 ISO**（`yyyy-MM-dd HH:mm:ss`）：安卓按本机时区解析，Mac 返回 0。PostgREST 正常不返回这种形态，影响很小。
+
+**另记两条大的口径差（不在本批样例里，供排后续任务）：** ①安卓合并在整行胜者之上还有字段级防冲 `mergeAiFields`（`assignee/ai_state` 以云端为准、`note` 三方合并），Mac 没有；②安卓任务表多出闹钟（`alarm_at/alarm_on_timer_end/alarm_mode`）、每周重复（`repeat=weekly`＋`repeat_weekdays`）、AI 委派、`description` 等列，Mac 不读不写（upsert 不带这些列，云端值不会被冲），但**每周重复任务在 Mac 上会按一次性任务显示**。另 `timer_state` 安卓已带子任务进度（`sub_index/sub_id/sub_title/sub_count/sub_end_at`），做 Mac 逐个子任务计时时要对齐。
+
+顺手项已做：`SubtaskDirty.swift` 末尾的孤儿 MARK 注释移回 `Models.swift` 原位。
+
+---
 
 ### 2026-12-07 · Jarvis 审查（任务九：拆出 KnowDoCore 包＋任务八第 2 点收口）
 

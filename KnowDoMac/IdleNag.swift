@@ -143,7 +143,7 @@ struct IdleNagSection: View {
                 Text("自定义").tag("custom")
             }
             .disabled(!editable || !s.enabled)
-            if s.nagActive {
+            if s.showsTuning {
                 Stepper("空档满 \(s.idleMinutes) 分钟起催",
                         value: Binding(get: { s.idleMinutes }, set: { v in edit { $0.idleMinutes = v } }), in: 1...120)
                     .disabled(!editable)

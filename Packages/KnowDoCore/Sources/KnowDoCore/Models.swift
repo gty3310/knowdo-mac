@@ -156,6 +156,8 @@ extension TaskItem {
     }
 }
 
+// MARK: - 与桥 JSON 互转（经 JSONValue 手工组装，保证未知字段与 null 的写法与安卓一致）
+
 extension TaskItem {
     public init(jsonObject o: [String: JSONValue]) {
         func str(_ key: String, _ def: String = "") -> String {

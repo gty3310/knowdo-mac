@@ -15,7 +15,10 @@ public struct IdleNagSettings: Equatable {
     public var maxRounds = 3            // standard / custom 的轮数上限：-1＝无限、0＝不催（strict 恒无限，不看存值）
 
     /// 实际生效的行为（由档位推出）。
-    public var nagActive: Bool { enabled && profile != "gentle" }
+    /// 对齐安卓 nagActive：总开关开着且有效轮数不是 0（gentle 与「自定义 0 轮」都不催）。
+    public var nagActive: Bool { enabled && effectiveMaxRounds != 0 }
+    /// 设置页是否显示各项调节：开着且不是温和档。自定义 0 轮虽不催，也要能把轮数调回来。
+    public var showsTuning: Bool { enabled && profile != "gentle" }
     public var effectiveSound: Bool { profile == "strict" || profile == "custom" ? sound : false }
     /// 对齐安卓 effectiveMaxRounds：gentle→0（不催）、strict→无限、standard/custom→存值（-1 无限、0 不催）。
     public var effectiveMaxRounds: Int? {       // nil＝不限

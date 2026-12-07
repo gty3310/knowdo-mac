@@ -3,15 +3,16 @@
 	archiveVersion = 1;
 	classes = {
 	};
-	objectVersion = 56;
+	objectVersion = 60;
 	objects = {
 
 /* Begin PBXBuildFile section */
 		B10000000000000000000001 /* KnowDoMacApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000001 /* KnowDoMacApp.swift */; };
 		B10000000000000000000002 /* AppDelegate.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000002 /* AppDelegate.swift */; };
 		B10000000000000000000003 /* Util.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000003 /* Util.swift */; };
-		B10000000000000000000004 /* JSONValue.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* JSONValue.swift */; };
-		B10000000000000000000005 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* Models.swift */; };
+		B10000000000000000000004 /* CoreExports.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000004 /* CoreExports.swift */; };
+		B30000000000000000000001 /* KnowDoCore in Frameworks */ = {isa = PBXBuildFile; productRef = D20000000000000000000001 /* KnowDoCore */; };
+		B10000000000000000000005 /* SubtaskDirty.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000005 /* SubtaskDirty.swift */; };
 		B10000000000000000000006 /* SyncManager.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000006 /* SyncManager.swift */; };
 		B10000000000000000000007 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000007 /* SessionStore.swift */; };
 		B10000000000000000000008 /* TimerEngine.swift in Sources */ = {isa = PBXBuildFile; fileRef = F10000000000000000000008 /* TimerEngine.swift */; };
@@ -42,8 +43,8 @@
 		F10000000000000000000001 /* KnowDoMacApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KnowDoMacApp.swift; sourceTree = "<group>"; };
 		F10000000000000000000002 /* AppDelegate.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppDelegate.swift; sourceTree = "<group>"; };
 		F10000000000000000000003 /* Util.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Util.swift; sourceTree = "<group>"; };
-		F10000000000000000000004 /* JSONValue.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = JSONValue.swift; sourceTree = "<group>"; };
-		F10000000000000000000005 /* Models.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+		F10000000000000000000004 /* CoreExports.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreExports.swift; sourceTree = "<group>"; };
+		F10000000000000000000005 /* SubtaskDirty.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SubtaskDirty.swift; sourceTree = "<group>"; };
 		F10000000000000000000006 /* SyncManager.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SyncManager.swift; sourceTree = "<group>"; };
 		F10000000000000000000007 /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
 		F10000000000000000000008 /* TimerEngine.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimerEngine.swift; sourceTree = "<group>"; };
@@ -76,6 +77,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B30000000000000000000001 /* KnowDoCore in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -96,8 +98,8 @@
 				F10000000000000000000001 /* KnowDoMacApp.swift */,
 				F10000000000000000000002 /* AppDelegate.swift */,
 				F10000000000000000000003 /* Util.swift */,
-				F10000000000000000000004 /* JSONValue.swift */,
-				F10000000000000000000005 /* Models.swift */,
+				F10000000000000000000004 /* CoreExports.swift */,
+				F10000000000000000000005 /* SubtaskDirty.swift */,
 				F10000000000000000000006 /* SyncManager.swift */,
 				F10000000000000000000007 /* SessionStore.swift */,
 				F10000000000000000000008 /* TimerEngine.swift */,
@@ -151,6 +153,9 @@
 			dependencies = (
 			);
 			name = KnowDoMac;
+			packageProductDependencies = (
+				D20000000000000000000001 /* KnowDoCore */,
+			);
 			productName = KnowDoMac;
 			productReference = F10000000000000000000020 /* KnowDoMac.app */;
 			productType = "com.apple.product-type.application";
@@ -179,6 +184,9 @@
 				Base,
 			);
 			mainGroup = 111111111111111111111111;
+			packageReferences = (
+				D10000000000000000000001 /* XCLocalSwiftPackageReference "Packages/KnowDoCore" */,
+			);
 			productRefGroup = 333333333333333333333333 /* Products */;
 			projectDirPath = "";
 			projectRoot = "";
@@ -229,8 +237,8 @@
 				B10000000000000000000001 /* KnowDoMacApp.swift in Sources */,
 				B10000000000000000000002 /* AppDelegate.swift in Sources */,
 				B10000000000000000000003 /* Util.swift in Sources */,
-				B10000000000000000000004 /* JSONValue.swift in Sources */,
-				B10000000000000000000005 /* Models.swift in Sources */,
+				B10000000000000000000004 /* CoreExports.swift in Sources */,
+				B10000000000000000000005 /* SubtaskDirty.swift in Sources */,
 				B10000000000000000000006 /* SyncManager.swift in Sources */,
 				B10000000000000000000007 /* SessionStore.swift in Sources */,
 				B10000000000000000000008 /* TimerEngine.swift in Sources */,
@@ -352,6 +360,20 @@
 			defaultConfigurationName = Release;
 		};
 /* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		D10000000000000000000001 /* XCLocalSwiftPackageReference "Packages/KnowDoCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = Packages/KnowDoCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		D20000000000000000000001 /* KnowDoCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KnowDoCore;
+		};
+/* End XCSwiftPackageProductDependency section */
 	};
 	rootObject = 555555555555555555555555 /* Project object */;
 }

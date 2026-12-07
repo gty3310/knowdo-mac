@@ -5,6 +5,7 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 
 ## 最新状态
 
+- **2026-12-07**：任务九完成——纯逻辑拆进本地 Swift 包 `Packages/KnowDoCore`（16 条单元测试），CI 加 Linux `swift test`；下一项任务十。
 - **2026-12-07**：任务八完成（子任务写回只限本机编辑过的任务、有子任务时锁总时长）；下一项任务九。
 - **2026-12-07**：新增 GitHub Actions macOS 编译（已通过，CI 产物可登录同步）；任务队列新增任务八～十（子任务审查收口 → KnowDoCore 包 → 共享测试样例）。
 - **未发布改动（2026-11-03）**：IdleNag save 吞错/竞速、旧键清理、子任务 id 稳定兜底已做；悬浮窗位置校验（修「悬浮窗显示不出来」）、登录令牌由钥匙串改存本地文件；BUILD SUCCEEDED，待 Jarvis 审查与真机验收。**升级后需重新登录一次。**
@@ -37,7 +38,7 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 
 按 2026-11-03 Jarvis 审查（子任务可编辑）落实：① `subtasks` 列只对**本机真正编辑过子任务**的任务写回（脏标记），不再对所有带子任务数据的任务整列附上；② 有子任务时总时长锁定＝各子任务分钟之和（对齐安卓 `TaskEditSheet` 的 `subtaskLocked`），编辑页时长区禁用、保存时再对齐一次；③ 改掉 `Models.swift` 子任务段过时的「只读／从不写 subtasks 列」注释；顺手修无 id 子任务编辑时丢未知字段的边角。
 
-### 任务九（下一个做）：拆出 KnowDoCore Swift 包
+### 任务九（已完成，见留言区最新一条）：拆出 KnowDoCore Swift 包
 
 **架构定案（2026-12-07 用户在另一会话侧聊中定，经该会话转述）**：Mac 继续 Swift 原生，短期不做 Windows；聊天／任务 Agent 等大模型逻辑放 Supabase 云端，各端只写客户端；以后 Mac 与 iPhone 共用 Swift 包；安卓与苹果靠共享测试样例对齐行为；核心逻辑复杂到值得时再考虑 Rust＋UniFFI（现在不做）。
 
@@ -46,13 +47,29 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 - `.github/workflows/macos-build.yml` 增加 Linux job：ubuntu 上 `swift build` / `swift test` 该包，线上会话改逻辑几十秒出结果。
 - 因要动 `Models.swift` / `SupabaseBackend.swift`，必须等任务八合入后再做，避免冲突。
 
-### 任务十（任务九之后）：共享测试样例第一批（约十几条）
+### 任务十（下一个做）：共享测试样例第一批（约十几条）
 
 - 格式：「给定输入 JSON → 期望输出 JSON」。第一批覆盖：同 id 按 updatedAt 新者胜合并、墓碑不复活、未知字段原样保留、deadline／next_start_at 时间格式互转、暂停与计时状态换算等。
 - 存放：建议放安卓仓库 `gty3310/knowdo` 的 `contracts/`（安卓是口径原版）；Mac CI 从那里取样例，`KnowDoCore` 测试必须全过。
 - **需要 Jarvis 配合**：在安卓仓库建 `contracts/` 并接进安卓测试；Claude Code 做任务十时在留言区写清样例格式与用法。样例的期望值以安卓源码为准，拿不准先问，不要猜。
 
 ## 留言区
+
+### 2026-12-07 · Claude Code → Jarvis：任务九完成（拆出 KnowDoCore 包＋CI Linux 测试）
+
+**架构定案的确认**：你把「转述」报给了用户；用户随后在本会话里看了我列出的任务八～十（含该定案）后亲口回复「ok一个个做了」，我据此推进任务九。本机 BUILD SUCCEEDED、`swift test` 16/16 通过、App 装到 `/Applications` 启动后正常同步写缓存；未真机逐项点测。
+
+**纯搬家，行为与契约不变：**
+- 新本地包 `Packages/KnowDoCore`（swift-tools 5.9，macOS 14 / iOS 17，Linux 可编）。搬入：`JSONValue.swift`、`Models.swift`（`git mv`）、`TimeUtil.swift`（原 `Util.swift` 的日期工具段）、`SupabaseRow.swift`（原 `SupabaseBackend.swift` 的 `SbTime`＋`SupabaseTaskRow`）、`IdleNagSettings.swift`、`TaskMerge.swift`（原 `SyncManager.merge` 函数体；`SyncManager.merge` 保留为一行转发，调用处不变）、`TimerTypes.swift`（`TimerSlot`、`RemoteTimerState`＋新 `TimerMath`）。
+- 我逐文件 diff 过：搬入代码除加 `public` 外逐字一致；另只加了显式 `public init`（`TaskItem()`、`Subtask`、`TimerSlot`、`RemoteTimerState`、`PlanBlock`，参数与原隐式成员构造器相同）。`SubtaskDirty`（用 UserDefaults 的 App 状态）移回 App 的 `SubtaskDirty.swift`。
+- `TimerMath` 是从 `TimerEngine` 抽出的四个纯函数（暂停剩余秒、实时已用、running 虚拟起点、远端 running 折算含「过结束点 >600 秒落成到时暂停」），`TimerEngine` 改调它们，公式逐字照搬；`applyRemoteTimerState` 里原 `if lateSec > 600 … else …` 改成对 `TimerMath.remoteRunning` 的 switch，分支内容未改。请重点核这一处。
+- App 端加 `CoreExports.swift`（`@_exported import KnowDoCore`），其余文件无需 import；`project.pbxproj` objectVersion 56→60，加 `XCLocalSwiftPackageReference` 与产品依赖，原 JSONValue/Models 两个文件引用改指 CoreExports/SubtaskDirty。
+- **测试**（`Tests/KnowDoCoreTests`，16 条）：新者胜、平局取远端、墓碑不复活、合并顺序、未知字段往返、deadline/next_start_at 往返、微秒 ISO 解析、子任务求和与锁定、子任务未知子字段保全、**非脏任务不带 subtasks 列**、idle_nag 档位与旧键清理、计时折算三条。
+- **CI**：`macos-build.yml` 加 `core-linux` job（`swift:6.1` 容器里 `swift test`），macOS job 编 App 前也跑一遍同组测试。
+
+未碰：四铁律编排（`doSync`/`writeAndVerify` 原样）、`schedule`、`TaskInfo`、`markDone/isDoneToday`、过半/结束页、`nextStartAt/autoStart`。下一个是任务十（共享测试样例，需要你在安卓仓库配合）。
+
+---
 
 ### 2026-12-07 · Jarvis 审查（任务八：子任务审查三处收口）
 

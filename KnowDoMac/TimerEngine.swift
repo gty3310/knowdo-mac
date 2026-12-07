@@ -1,40 +1,5 @@
 import Foundation
 
-/// 一个计时槽：plannedSeconds 是本轮计划总秒数，
-/// accumulatedSeconds 是本轮已关闭的段累计（正在跑的那段不含，靠 segmentStart 现算）。
-struct TimerSlot: Codable, Equatable {
-    var taskId: String
-    var plannedSeconds: Int
-    var accumulatedSeconds: Int
-    var halfFired: Bool
-    // ---- 暂停槽元数据（任务四：暂停带目的与到点叫回；旧数据缺省为 nil）----
-    var resumeAtMs: Int64? = nil      // 到点叫回的时刻；nil＝没设（远端镜像暂停、过半/到时/重启遗留）
-    var pauseReason: String? = nil    // 目的显示名（与安卓同口径）
-    var pauseEmoji: String? = nil
-    var pauseSilent: Bool? = nil      // 静音：到点只发系统通知
-    var resumeFired: Bool? = nil      // 到点叫回已发出
-    var remote: Bool? = nil           // 暂停态由另一台设备镜像而来
-
-    mutating func clearPauseMeta() {
-        resumeAtMs = nil; pauseReason = nil; pauseEmoji = nil
-        pauseSilent = nil; resumeFired = nil; remote = nil
-    }
-}
-
-/// 远端 user_state.timer_state 的解析结果。
-struct RemoteTimerState {
-    var taskId: String
-    var phase: String          // running / paused / idle
-    var startedAt: Int64       // epoch 毫秒
-    var accumulated: Int       // 秒
-    var duration: Int          // 秒
-    var updatedBy: String
-    var updatedAt: Int64
-    var pauseReason: String? = nil
-    var pauseEmoji: String? = nil
-    var pauseSilent: Bool = false
-}
-
 /// 计时引擎：全局最多一个计时中 + 一个暂停槽（与安卓 TimerState 语义一致）。
 /// 每秒 tick 一次：刷新剩余/已用、查过半、查结束、扫 nextStartAt 开始提醒。
 /// 槽位持久化到 UserDefaults：App 退出/崩溃后，计时中的任务恢复为「暂停」态，不丢进度。
@@ -163,8 +128,7 @@ final class TimerEngine: ObservableObject {
 
     /// 暂停剩余秒数（距叫回）；没设叫回时间返回 nil。
     func pauseRemainingSeconds(now: Int64 = nowMs()) -> Int? {
-        guard let ra = paused?.resumeAtMs, ra > 0 else { return nil }
-        return max(0, Int((ra - now + 999) / 1000))
+        TimerMath.pauseRemainingSeconds(resumeAtMs: paused?.resumeAtMs, now: now)
     }
 
     /// 行内 ▶/⏸ 与悬浮窗、菜单栏共用的开关。
@@ -312,11 +276,9 @@ final class TimerEngine: ObservableObject {
     }
 
     private func liveElapsed(of slot: TimerSlot) -> Int {
-        var e = slot.accumulatedSeconds
-        if running?.taskId == slot.taskId, let start = segmentStart {
-            e += max(0, Int(Date().timeIntervalSince(start)))
-        }
-        return e
+        TimerMath.liveElapsed(accumulated: slot.accumulatedSeconds,
+                              segmentStart: running?.taskId == slot.taskId ? segmentStart : nil,
+                              now: Date())
     }
 
     private func refreshNumbers() {
@@ -421,7 +383,7 @@ final class TimerEngine: ObservableObject {
             o["task_id"] = r.taskId
             o["task_title"] = SyncManager.shared.task(id: r.taskId)?.title ?? ""
             o["phase"] = "running"
-            o["started_at"] = seg - Int64(r.accumulatedSeconds) * 1000
+            o["started_at"] = TimerMath.virtualStartedAt(segmentStartMs: seg, accumulated: r.accumulatedSeconds)
             o["duration_seconds"] = r.plannedSeconds
         } else if let p = paused {
             o["task_id"] = p.taskId
@@ -455,14 +417,12 @@ final class TimerEngine: ObservableObject {
 
         switch st.phase {
         case "running" where st.duration > 0:
-            let nowSec = nowMs() / 1000
-            let elapsed = max(0, Int(nowSec - st.startedAt / 1000)) + st.accumulated
-            let lateSec = elapsed - st.duration
-            if lateSec > 600 {
+            switch TimerMath.remoteRunning(startedAtMs: st.startedAt, accumulated: st.accumulated,
+                                           duration: st.duration, nowMs: nowMs()) {
+            case .pausedAtEnd:
                 // 远端早就过了结束点（那台设备关了/没处理），别在这里突然响铃：落成「到时的暂停」
                 changed = mirrorPaused(st, accumulated: st.duration)
-            } else {
-                let el = min(elapsed, st.duration)
+            case .running(let el):
                 if let r = running, r.taskId == st.taskId, r.plannedSeconds == st.duration,
                    abs(liveElapsed(of: r) - el) < 2 {
                     break   // 已经是同一个倒计时

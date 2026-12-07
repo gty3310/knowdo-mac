@@ -2,36 +2,38 @@ import Foundation
 
 /// 任务模型，字段与 Drive 桥 tasks.json（schema v1）完全对齐，逐项对应安卓 TaskItem。
 /// 桥里出现的不认识的字段会收进 extras，写回时原样带出，绝不丢字段。
-struct TaskItem: Identifiable, Equatable {
-    var id: String = UUID().uuidString
-    var title: String = ""
-    var scenarios: [String] = []
-    var deadline: String? = nil        // YYYY-MM-DD
-    var deadlineTime: String? = nil    // HH:mm（当天几点前做完）
-    var nextStartAt: String? = nil     // YYYY-MM-DDTHH:mm（下一次开始时间，到点全屏提醒）
-    var repeatMode: String = "none"    // 桥字段 repeat：none / daily
-    var durationMinutes: Int = 30
-    var actualMinutes: Int = 0         // 手动记录的实际用时（分钟），0 = 未填
-    var priority: String? = nil        // must / secondary / null
-    var status: String = "todo"        // todo / done（daily 任务用 doneDates 记每日完成）
-    var autoStart: Bool = false        // 桥端置 true：App 发现后自动开始计时，随即回写 false
-    var note: String = ""
+public struct TaskItem: Identifiable, Equatable {
+    public var id: String = UUID().uuidString
+    public var title: String = ""
+    public var scenarios: [String] = []
+    public var deadline: String? = nil        // YYYY-MM-DD
+    public var deadlineTime: String? = nil    // HH:mm（当天几点前做完）
+    public var nextStartAt: String? = nil     // YYYY-MM-DDTHH:mm（下一次开始时间，到点全屏提醒）
+    public var repeatMode: String = "none"    // 桥字段 repeat：none / daily
+    public var durationMinutes: Int = 30
+    public var actualMinutes: Int = 0         // 手动记录的实际用时（分钟），0 = 未填
+    public var priority: String? = nil        // must / secondary / null
+    public var status: String = "todo"        // todo / done（daily 任务用 doneDates 记每日完成）
+    public var autoStart: Bool = false        // 桥端置 true：App 发现后自动开始计时，随即回写 false
+    public var note: String = ""
     // ---- 专注守卫（v0.1 只同步与编辑，不执行拦截）----
-    var focusRule: String = ""
-    var focusMode: String = "off"      // off / block / allow
-    var blockedApps: [String] = []
-    var allowedApps: [String] = []
-    var primaryApp: String? = nil      // 主软件包名（Mac 上填 bundle id）
-    var doneDates: [String] = []
-    var deleted: Bool = false
-    var createdAtMs: Int64 = 0
-    var updatedAtMs: Int64 = 0
-    var createdAtISO: String = ""      // 桥字段 createdAt（与 createdAtMs 双写，与安卓一致）
-    var updatedAtISO: String = ""      // 桥字段 updatedAt
+    public var focusRule: String = ""
+    public var focusMode: String = "off"      // off / block / allow
+    public var blockedApps: [String] = []
+    public var allowedApps: [String] = []
+    public var primaryApp: String? = nil      // 主软件包名（Mac 上填 bundle id）
+    public var doneDates: [String] = []
+    public var deleted: Bool = false
+    public var createdAtMs: Int64 = 0
+    public var updatedAtMs: Int64 = 0
+    public var createdAtISO: String = ""      // 桥字段 createdAt（与 createdAtMs 双写，与安卓一致）
+    public var updatedAtISO: String = ""      // 桥字段 updatedAt
     /// 桥里不认识的字段，原样保留
-    var extras: [String: JSONValue] = [:]
+    public var extras: [String: JSONValue] = [:]
 
-    static let knownKeys: Set<String> = [
+    public init() {}
+
+    public static let knownKeys: Set<String> = [
         "id", "title", "scenarios", "deadline", "deadlineTime", "nextStartAt",
         "repeat", "durationMinutes", "actualMinutes", "priority", "status",
         "autoStart", "note", "focusRule", "focusMode", "blockedApps",
@@ -39,7 +41,7 @@ struct TaskItem: Identifiable, Equatable {
         "createdAt", "updatedAt", "createdAtMs", "updatedAtMs",
     ]
 
-    static func createNew(title: String = "") -> TaskItem {
+    public static func createNew(title: String = "") -> TaskItem {
         var t = TaskItem()
         t.id = UUID().uuidString
         let now = nowMs()
@@ -51,19 +53,19 @@ struct TaskItem: Identifiable, Equatable {
         return t
     }
 
-    mutating func touch() {
+    public mutating func touch() {
         updatedAtMs = nowMs()
         updatedAtISO = isoString(ms: updatedAtMs)
     }
 
-    var isDaily: Bool { repeatMode == "daily" }
+    public var isDaily: Bool { repeatMode == "daily" }
 
-    func isDoneToday() -> Bool {
+    public func isDoneToday() -> Bool {
         if isDaily { return doneDates.contains(todayString()) }
         return status == "done"
     }
 
-    mutating func markDone() {
+    public mutating func markDone() {
         if isDaily {
             let d = todayString()
             if !doneDates.contains(d) { doneDates.append(d) }
@@ -73,7 +75,7 @@ struct TaskItem: Identifiable, Equatable {
         touch()
     }
 
-    mutating func markUndone() {
+    public mutating func markUndone() {
         if isDaily {
             doneDates.removeAll { $0 == todayString() }
         } else {
@@ -83,14 +85,14 @@ struct TaskItem: Identifiable, Equatable {
     }
 
     /// 是否算「今天的任务」（口径与安卓日历页 isTodayTask 一致）。
-    var isTodayTask: Bool {
+    public var isTodayTask: Bool {
         if deleted { return false }
         if isDaily { return true }
         guard let d = deadline, !d.isEmpty else { return true }
         return d <= todayString()
     }
 
-    func nextStartDate() -> Date? {
+    public func nextStartDate() -> Date? {
         guard let s = nextStartAt, !s.isEmpty else { return nil }
         return nextStartFormatter.date(from: s)
     }
@@ -102,14 +104,18 @@ struct TaskItem: Identifiable, Equatable {
 /// 原始数组原样放在 extras["subtasks"]（随缓存落盘），不认识的子字段不会丢。
 /// Mac 可编辑；但只有本机真正编辑过子任务的任务才写回 subtasks 列（见 SubtaskDirty），
 /// 其余任务写云端时不带这一列，手机上的子任务新改不会被 Mac 的旧副本冲掉。
-struct Subtask: Identifiable, Equatable {
-    var id: String
-    var title: String
-    var minutes: Int
+public struct Subtask: Identifiable, Equatable {
+    public var id: String
+    public var title: String
+    public var minutes: Int
+
+    public init(id: String, title: String, minutes: Int) {
+        self.id = id; self.title = title; self.minutes = minutes
+    }
 }
 
 extension TaskItem {
-    var subtasks: [Subtask] {
+    public var subtasks: [Subtask] {
         extras["subtasks"]?.arrayValue?.enumerated().compactMap { (i, v) -> Subtask? in
             guard case .object(let o) = v else { return nil }
             // id 缺失时用任务 id＋序号兜底，保证每次求值都稳定（ForEach 身份不乱）
@@ -122,16 +128,16 @@ extension TaskItem {
 
 extension TaskItem {
     /// 安卓 subtasksTotalMinutes：逐个取 max(1, minutes) 求和。
-    var subtasksTotalMinutes: Int { subtasks.reduce(0) { $0 + max(1, $1.minutes) } }
+    public var subtasksTotalMinutes: Int { subtasks.reduce(0) { $0 + max(1, $1.minutes) } }
 
     /// 安卓 syncDurationFromSubtasks：有子任务时总时长恒等于子任务之和。
-    mutating func syncDurationFromSubtasks() {
+    public mutating func syncDurationFromSubtasks() {
         if !subtasks.isEmpty { durationMinutes = max(1, subtasksTotalMinutes) }
     }
 
     /// 编辑子任务：按 id 复用原始对象（不认识的子字段原样保留），只改 title/minutes；空数组也写出，
     /// 这样云端能被清空。之后对齐总时长。
-    mutating func setSubtasks(_ subs: [Subtask]) {
+    public mutating func setSubtasks(_ subs: [Subtask]) {
         // 无 id 的旧对象用与 subtasks getter 相同的「任务id#序号」作键，编辑时也能保留其未知字段
         var old: [String: [String: JSONValue]] = [:]
         for (i, v) in (extras["subtasks"]?.arrayValue ?? []).enumerated() {
@@ -150,33 +156,8 @@ extension TaskItem {
     }
 }
 
-/// 记下「本机编辑过子任务、尚未成功写回云端」的任务 id（存 UserDefaults，重启不丢）。
-/// 只有这些任务写云端时才带 subtasks 列；写成功后清除。
-enum SubtaskDirty {
-    private static let key = "subtasksDirtyIds"
-
-    static var ids: Set<String> {
-        Set(UserDefaults.standard.stringArray(forKey: key) ?? [])
-    }
-
-    static func mark(_ id: String) {
-        var s = ids; s.insert(id)
-        UserDefaults.standard.set(Array(s), forKey: key)
-    }
-
-    /// written：本次写出的 id → 写出的 subtasks 值。只清掉「当前本地值仍等于写出值」的，
-    /// 写的过程中用户又改了的那条保持脏，下一轮继续写。
-    static func clear(written: [String: JSONValue?], current: [String: JSONValue?]) {
-        var s = ids
-        for (id, v) in written where current[id] == v { s.remove(id) }
-        UserDefaults.standard.set(Array(s), forKey: key)
-    }
-}
-
-// MARK: - 与桥 JSON 互转（经 JSONValue 手工组装，保证未知字段与 null 的写法与安卓一致）
-
 extension TaskItem {
-    init(jsonObject o: [String: JSONValue]) {
+    public init(jsonObject o: [String: JSONValue]) {
         func str(_ key: String, _ def: String = "") -> String {
             o[key]?.stringValue ?? def
         }
@@ -225,7 +206,7 @@ extension TaskItem {
         extras = o.filter { !TaskItem.knownKeys.contains($0.key) }
     }
 
-    var jsonObject: [String: JSONValue] {
+    public var jsonObject: [String: JSONValue] {
         var o = extras
         o["id"] = .string(id)
         o["title"] = .string(title)
@@ -256,7 +237,7 @@ extension TaskItem {
 }
 
 extension TaskItem: Codable {
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let value = try JSONValue(from: decoder)
         guard case .object(let o) = value else {
             throw DecodingError.dataCorrupted(
@@ -266,7 +247,7 @@ extension TaskItem: Codable {
         self.init(jsonObject: o)
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         try JSONValue.object(jsonObject).encode(to: encoder)
     }
 }
@@ -275,13 +256,13 @@ extension TaskItem: Codable {
 
 /// 桥文件整体：tasks 单独解析；其余顶层字段（app / schemaVersion / guardEvents /
 /// schedule 等）全部收进 meta，写回时原样带出——schedule 只读、guardEvents 只保留不删。
-struct BridgeFile {
-    var tasks: [TaskItem] = []
-    var meta: [String: JSONValue] = [:]
+public struct BridgeFile {
+    public var tasks: [TaskItem] = []
+    public var meta: [String: JSONValue] = [:]
 
-    var scheduleRaw: JSONValue? { meta["schedule"] }
+    public var scheduleRaw: JSONValue? { meta["schedule"] }
 
-    static func decode(_ data: Data) throws -> BridgeFile {
+    public static func decode(_ data: Data) throws -> BridgeFile {
         let root = try JSONValue.parse(data)
         guard case .object(var o) = root else {
             throw NSError(domain: "KnowDoMac", code: 1,
@@ -300,7 +281,7 @@ struct BridgeFile {
     }
 
     /// 组装要写回的完整桥 JSON：meta 原样保留，只替换 tasks / updatedAt / updatedBy。
-    func encodeForWrite(tasks newTasks: [TaskItem]) throws -> Data {
+    public func encodeForWrite(tasks newTasks: [TaskItem]) throws -> Data {
         var root = meta
         if root["app"] == nil { root["app"] = .string("KnowDo") }
         if root["schemaVersion"] == nil { root["schemaVersion"] = .number(1) }
@@ -313,15 +294,19 @@ struct BridgeFile {
 }
 
 /// 日程里的一块（来自桥 schedule.blocks，只读展示用）
-struct PlanBlock {
-    var taskId: String
-    var startMin: Int
-    var endMin: Int
+public struct PlanBlock {
+    public var taskId: String
+    public var startMin: Int
+    public var endMin: Int
+
+    public init(taskId: String, startMin: Int, endMin: Int) {
+        self.taskId = taskId; self.startMin = startMin; self.endMin = endMin
+    }
 }
 
 /// 解析桥 schedule；date 不是指定日期或结构缺失返回 nil（与安卓 planBlocks 口径一致，
 /// 另在调用处过滤已删除任务、补标题与完成状态）。
-func parseSchedule(_ raw: JSONValue?, date: String) -> [PlanBlock]? {
+public func parseSchedule(_ raw: JSONValue?, date: String) -> [PlanBlock]? {
     guard let raw = raw, case .object(let o) = raw else { return nil }
     guard o["date"]?.stringValue == date else { return nil }
     guard let arr = o["blocks"]?.arrayValue else { return nil }
@@ -341,7 +326,7 @@ func parseSchedule(_ raw: JSONValue?, date: String) -> [PlanBlock]? {
 
 /// 与安卓 TaskStore.visibleSorted 同口径：未完成在前、必要在前、deadline 近在前
 /// （每日重复按今天算，没日期的排后），最后按创建时间。主列表与「接下来干什么」页共用。
-func visibleSorted(_ tasks: [TaskItem]) -> [TaskItem] {
+public func visibleSorted(_ tasks: [TaskItem]) -> [TaskItem] {
     func effDate(_ t: TaskItem) -> String? { t.isDaily ? todayString() : t.deadline }
     return tasks.sorted { a, b in
         let da = a.isDoneToday(), db = b.isDoneToday()

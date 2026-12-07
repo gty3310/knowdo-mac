@@ -1,6 +1,8 @@
 # 在 GitHub 的 macOS 机器上编译 KnowDoMac：推到 main、开 PR、或手动触发时运行。
 # 用途：线上（Linux）会话改完代码推上来，由这里替代本机 xcodebuild 做编译检查，并产出可下载的 .app。
 name: macOS build
+# 两个 job：core-linux 在 ubuntu 上 swift build/test 纯逻辑包 KnowDoCore（几十秒出结果，线上会话改逻辑用）；
+# build 在 macOS 上跑同一组测试并编整个 App。
 
 on:
   push:
@@ -16,6 +18,15 @@ permissions:
   contents: read
 
 jobs:
+  core-linux:
+    runs-on: ubuntu-latest
+    container: swift:6.1
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: KnowDoCore 编译与测试（Linux）
+        run: swift test --package-path Packages/KnowDoCore
+
   build:
     runs-on: macos-latest
     timeout-minutes: 30
@@ -52,6 +63,9 @@ jobs:
           }
           SWIFT
           if [ -z "$SB_KEY" ]; then echo "::notice::未配置 SUPABASE_PUBLISHABLE_KEY，产物只用于编译检查，无法登录同步"; fi
+
+      - name: KnowDoCore 测试（macOS）
+        run: swift test --package-path Packages/KnowDoCore
 
       - name: 编译（Release）
         run: |

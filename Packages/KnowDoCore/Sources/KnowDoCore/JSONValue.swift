@@ -2,7 +2,7 @@ import Foundation
 
 /// 通用 JSON 值。桥文件里 Mac 不认识的字段（顶层的 schedule / guardEvents、
 /// 任务里的未来新字段）都靠它原样保留：解码时收进来，写回时一字不改地带出去。
-enum JSONValue: Codable, Equatable {
+public enum JSONValue: Codable, Equatable {
     case null
     case bool(Bool)
     case number(Double)
@@ -10,7 +10,7 @@ enum JSONValue: Codable, Equatable {
     case array([JSONValue])
     case object([String: JSONValue])
 
-    init(from decoder: Decoder) throws {
+    public init(from decoder: Decoder) throws {
         let container = try decoder.singleValueContainer()
         if container.decodeNil() {
             self = .null
@@ -30,7 +30,7 @@ enum JSONValue: Codable, Equatable {
         }
     }
 
-    func encode(to encoder: Encoder) throws {
+    public func encode(to encoder: Encoder) throws {
         var container = encoder.singleValueContainer()
         switch self {
         case .null:
@@ -55,37 +55,37 @@ enum JSONValue: Codable, Equatable {
 
     // MARK: - 便捷取值
 
-    var stringValue: String? {
+    public var stringValue: String? {
         if case .string(let s) = self { return s }
         return nil
     }
 
-    var boolValue: Bool? {
+    public var boolValue: Bool? {
         if case .bool(let b) = self { return b }
         return nil
     }
 
-    var intValue: Int? {
+    public var intValue: Int? {
         if case .number(let n) = self { return Int(n) }
         return nil
     }
 
-    var arrayValue: [JSONValue]? {
+    public var arrayValue: [JSONValue]? {
         if case .array(let a) = self { return a }
         return nil
     }
 
-    var objectValue: [String: JSONValue]? {
+    public var objectValue: [String: JSONValue]? {
         if case .object(let o) = self { return o }
         return nil
     }
 
-    subscript(key: String) -> JSONValue? {
+    public subscript(key: String) -> JSONValue? {
         objectValue?[key]
     }
 
     /// 序列化成 Data（键排序、无斜杠转义；pretty 可选）。
-    func jsonData(pretty: Bool = false) throws -> Data {
+    public func jsonData(pretty: Bool = false) throws -> Data {
         let encoder = JSONEncoder()
         var options: JSONEncoder.OutputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         if pretty { options.insert(.prettyPrinted) }
@@ -93,7 +93,7 @@ enum JSONValue: Codable, Equatable {
         return try encoder.encode(self)
     }
 
-    static func parse(_ data: Data) throws -> JSONValue {
+    public static func parse(_ data: Data) throws -> JSONValue {
         try JSONDecoder().decode(JSONValue.self, from: data)
     }
 }

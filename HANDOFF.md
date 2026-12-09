@@ -5,6 +5,7 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 
 ## 最新状态
 
+- **2026-12-10**：用户定案「五处口径都按安卓」，并点名先做逐个子任务计时、再做聊天机器人。Opus 已把三项设计写成任务十一～十三（见任务队列），**实现交给 Sonnet**，从任务十一开始。
 - **2026-12-07**：任务十 Mac 侧完成——`contracts/v1` 五组共享契约样例（Mac 全过），发现五处两端口径不一致待定案（最要紧：合并平局规则）；等 Jarvis 接安卓。
 - **2026-12-07**：任务九完成——纯逻辑拆进本地 Swift 包 `Packages/KnowDoCore`（16 条单元测试），CI 加 Linux `swift test`；下一项任务十。
 - **2026-12-07**：任务八完成（子任务写回只限本机编辑过的任务、有子任务时锁总时长）；下一项任务九。
@@ -54,7 +55,77 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 - 存放：建议放安卓仓库 `gty3310/knowdo` 的 `contracts/`（安卓是口径原版）；Mac CI 从那里取样例，`KnowDoCore` 测试必须全过。
 - **需要 Jarvis 配合**：在安卓仓库建 `contracts/` 并接进安卓测试；Claude Code 做任务十时在留言区写清样例格式与用法。样例的期望值以安卓源码为准，拿不准先问，不要猜。
 
+### 任务十一（待做，Sonnet 可做）：五处口径一律对齐安卓（2026-12-10 用户定案「都按安卓」）
+
+只改 Mac，安卓不动。改完把 `contracts/v1` 里这五条的 `status` 改成 `agreed`，`swift test` 必须全过（agreed 由 27 条变 32 条）。
+1. **合并平局**（`KnowDoCore/TaskMerge.swift`）：`updatedAtMs` 相同取**本地**（对齐安卓 `SbSync.mergeTasks` 的 `>=`）。顺手改掉那行「平局取远端为多端收敛」的注释。墓碑规则不变。
+2. **idle_nag 云端对象存在但缺 `profile`、或 profile 不认识** → 按 `standard`；`max_rounds` 缺省 1；`sound` 缺省 false（`IdleNagSettings` 解析处）。
+3. **数值夹取**：`idle_minutes`、`first_repeat_minutes`、`repeat_minutes` 夹到 1…240，`ring_seconds` 夹到 5…600。
+4. **注意边界**：2、3 只改「云端有 idle_nag 对象」时的解析。**云端根本没有 idle_nag 对象**时 Mac 现在的兜底（strict，Jarvis 当初定的「别误压守卫页」）**不改**，留言区注明请 Jarvis 确认这条是否也要跟安卓。
+5. **无时区时间** `yyyy-MM-dd HH:mm:ss`（空格分隔、无偏移）按本机时区解析（`SbTime` 的 ISO 解析处加一个格式兜底），对应 `time.json` 的 `parse_space_without_offset_is_local`。
+不碰：`schedule`、四铁律、任何写回时机（平局规则只决定合并时留哪份，不改写回条件）。
+
+### 任务十二（待做，Sonnet 照规格实现）：逐个子任务计时（2026-12-10 用户点名要做；AGENT_BRIEF「子任务不在 v0.1」由用户这次明确解除，仅限本规格）
+
+**口径原版**：安卓 `TimerState`（sub_* 字段、`beginSubtasks/advanceSub/extend`）、`TimerService`（`ACTION_START` 里的 `beginSubtasks`、`ACTION_SUB_ADVANCE`、`handleSubResync`/`rebuildRunningQueue`/`rebuildPausedQueue`、`tick()` 里的子任务边界）、`CheckActivity.showSub`、`SbTimerSync`（推送/镜像）。拿不准就去读这几个文件，不要猜。
+
+**换算原则（这一条是设计核心）**：安卓用「结束时刻」记账，Mac 用「已用秒数」记账（`accumulated + 本段`）。Mac 的子任务状态一律放在**已用秒数坐标**里，暂停/继续天然不用改：
+- `TimerSlot` 加可选字段（Codable 缺省 nil，旧数据照读）：`subIndex: Int?`、`subId: String?`、`subTitle: String?`、`subCount: Int?`、`subEndElapsed: Int?`（当前子任务在「已用秒数」到几秒时到点）、`subFired: Bool?`、`subSnapshot: [SubtaskSnap]?`（`{id,title,minutes}`，本轮队列按哪版子任务列表建的；对应安卓 `sub_snap`）。`subIndex != nil` 即「子任务模式」。
+- 当前子任务剩余秒 ＝ `max(0, subEndElapsed − 已用)`。
+
+**纯逻辑放 KnowDoCore**（新文件 `SubtaskTimer.swift`，Linux CI 能测）：
+- `begin(subs) -> SubState`：index 0，`subEndElapsed = 0 + max(1,m0)*60`，`planned = max(1, Σmax(1,m))*60`。
+- `advance(state, subs, elapsed)`：下一个 `subEndElapsed = elapsed + max(1,m)*60`；**任务计划总秒数不动**（与安卓一致：检查页停留吃掉总时长，最后一个子任务可能被任务结束点截短，这是安卓原样口径）。已是最后一个则不推进。
+- `extend(state, addSec)`：`subEndElapsed += addSec`，`planned += addSec`（安卓 `extend` 同时顺延 sub_end）。
+- `rebuild(snapshot, news, state, elapsed, planned) -> (state', planned', finishNow: Bool)`：把安卓 `rebuildRunningQueue` 逐条翻译到已用坐标（把安卓的 `subEnd − now` 换成 `subEndElapsed − elapsed`，`endAt/totalSec` 的平移 Δ 换成 `planned += Δ`）。**运行中与暂停中在已用坐标里是同一套公式**（暂停时 elapsed＝accumulated），不必像安卓写两份。分支：①news 空且在子任务模式 → 清子任务态、`finishNow`（`planned = elapsed`，下一 tick 走到时页）；②不在子任务模式而 news 非空 → 接管：index 0，`subEndElapsed = elapsed + m0*60`，`planned = elapsed + Σ*60`（安卓是把起点重置成现在；Mac 保留已用、让结束时刻与安卓一致即可）；③`subFired` 中 → 只更新 count；④当前 id 还在 → 若该子任务分钟数变了，已用不变、剩余＝新时长−已用（下限 0）；Δ ＝ 新剩余队列 − 旧剩余队列（旧的按 snapshot 算），`planned += Δ`；⑤当前 id 被删且 `oldIndex < news.count` → 顶上来的那个给完整时长，同样按 Δ 平移；⑥被删且没有下一个 → 清子任务态、`finishNow`。暂停态 id 为空时按序号对位（安卓同款兜底）。
+- 推送换算：running → `sub_index/sub_title/sub_id/sub_count/sub_end_at`，`sub_end_at = nowMs + (subEndElapsed − 已用)*1000`；paused → `sub_index/sub_title/sub_count/sub_remain_ms`（`= (subEndElapsed − accumulated)*1000`，下限 0），**另带 `sub_id`**（安卓暂停态不读这个键，多带无害，Mac↔Mac 对位更稳）。
+- 镜像换算：running → `subEndElapsed = el + max(0, sub_end_at − nowMs)/1000`；若 `sub_end_at` 已过去 600 秒以上，`subFired = true`（不补弹）；paused → `subEndElapsed = accumulated + sub_remain_ms/1000`。远端没带 `sub_index` → 清本机子任务态（安卓 `subIndex<0` 同款）。
+
+**接进 App**（`TimerEngine.swift` 等）：
+- `start(taskId:)`：任务有子任务 → `begin`，并存 `subSnapshot`。`resumePaused`/暂停不用动（已用坐标）。
+- `checkHalf()`：子任务模式下**不弹过半**（安卓 `halfFired=true`，检查点只在子任务边界）。
+- `tick()` 新增 `checkSubBoundary()`：子任务模式、`!subFired`、`已用 ≥ subEndElapsed`、且**不是最后一个**（最后一个交给 `checkEnd`）→ `subFired = true`，弹子任务检查页；若别的全屏页在显就等下一 tick（`checkResumeCall` 同款）。**计时不停**（与安卓一致；Mac 的过半页会转暂停，子任务边界不要学它——转暂停会让手机端看到「暂停且没叫回时刻」而 30 秒后盖锁屏）。
+- **子任务检查页**（`OverlayViews.swift` + `OverlayManager.showSubCheck`）：标题「✓ 子任务时间到」，副标题「任务名 · 子任务 i/n「名」做完了吗？」；四个按钮：**下一个**（回车，`advance`）/ **加时**（+当前子任务分钟的 50%、+5、+10、+15，走 `extend`）/ **跳过**（同 advance，日志写「跳过」）/ **整个任务完成**（`completeTask`）。文案与安卓 `Strings.subCheck*`、`subNext/subExtend/subSkip/subWholeDone` 逐字一致。安卓加时前有「动机门」，Mac 现有到时页没有，这里也不加。
+- **编辑后重建**：任务列表变化（本机编辑或远端同步进来）时，若当前槽任务的子任务列表与 `subSnapshot` 不同 → `rebuild`，写回 `subSnapshot`，`persist()`。挂在 SyncManager 更新任务后的同一个通知上，别另起轮询。
+- `applyRemoteTimerState`：`RemoteTimerState` 加 sub_* 可选字段（`TimerSync.pullAndApply` 解析）；判「同一个倒计时」时同时比 `subIndex` 与 `subEndElapsed`（±2 秒），对齐安卓 `same` 判据；远端推进了子任务时本机开着的子任务检查页要收起（现有「同任务且变了就 dismiss」已覆盖，确认一下）。
+- **显示**：悬浮窗收起态与展开态、主列表计时行、菜单栏：子任务模式下显示「i/n 子任务名 · 子任务剩余 mm:ss」，任务总剩余保留成小字。安卓悬浮窗在子任务模式下显示的就是子任务剩余（`FloatingWindow` 371/404 行）。
+
+**共享样例**：新增 `contracts/v1/subtask_timer.json`（`status: agreed`），格式沿用 v1，**输入输出用平台中立的「结束时刻」写法**（`now_ms, end_at, total_sec, sub_index, sub_id, sub_end_at, snapshot[], news[]` → 期望 `sub_active, sub_index, sub_id, sub_end_at, end_at`），Mac 测试里换算：`el = total_sec − (end_at − now_ms)/1000`，输出 `end_at' = now_ms + (planned' − el)*1000`。只比 `expected` 列出的字段；「接管」那条不比 `total_sec`（两端记法不同，结束时刻相同即可），在 note 里写明。至少覆盖：开始带子任务；推进；子任务加时；改当前子任务分钟（变长、变短到用完）；在后面加一个；删后面一个；删当前（有下一个 / 没下一个）；全删；计时中首次加子任务（接管）；边界已到时编辑（只改 count）；推送/镜像 running 与 paused 各一条。期望值按安卓源码手算，`android_ref` 写到具体方法。
+
+**不做**：子任务的过半检查、按今日已用抵扣开始（安卓带子任务时也不抵扣）、`plan_snap_seconds` 计划基线（Mac 现无此机制，另立项）。
+**真机验收清单**（写进留言）：开一个带 3 个 1 分钟子任务的任务，看到 1/3→检查页→下一个→2/3；计时中在编辑页加/删/改子任务；Mac 计时、手机看进度；手机推进、Mac 检查页自动收起。
+
+### 任务十三（待做，Sonnet 照规格实现）：Mac 聊天机器人 v1（2026-12-10 用户点名）
+
+**口径原版**：安卓 `ChatPanel.streamReply/streamCloud/applyProposal/applyFieldsTo/normalizeProposal/normalizeBatch/looksLikeTaskWork`、`TaskAgentClient`、`ChatClient`（SSE）、`ChatStore`；云端合同 `gty3310/knowdo` 的 `supabase/functions/task-agent/contract.ts`（`PARAMETERS_SCHEMA` 是单一真源）。
+
+**不碰云端**：两个 Edge Function（`chat-proxy`、`task-agent`）都已部署，Mac 只当客户端；不新建表、不改函数。**聊天记录只存本机**（`Application Support/KnowDoMac/chat.json`，单条主线，与安卓 v1「永不上云」同口径），保留最近 200 条。
+
+**通道（两条，路由与安卓一致）**：
+1. 这句 `looksLikeTaskWork`（关键词表逐字照抄安卓）且任务 Agent 没被记为不可用 → POST `/functions/v1/task-agent`，非流式，超时 70 秒。请求体：`messages`（最近 10 条 user/assistant 文本）、`tasks`（最多 40 条：当前计时/暂停的任务排第一，其余按主列表可见顺序，**只给 `ref` 临时序号＋title/done/deadline/durationMinutes/priority/repeat，绝不发真实 id**）、`currentRef`、`today`、`now`（HH:mm）、`lang:"zh"`。本机存 ref→taskId 映射。回包：`ok:false` / 非 200 / 解析失败 → 退回通道 2；404 → 10 分钟内不再试；`action:"none"` → 通道 2；`ask_clarify` → 只显示 reply、不出卡、不退回；有 `proposal` → 映射 ref→taskId、本地再校验（见下），过了就出卡，不过就退回通道 2。
+2. 普通聊天 → POST `/functions/v1/chat-proxy`，`Accept: text/event-stream`，请求体 `{messages:[system,…历史]}`（Mac v1 **不带** `model/provider` 路由字段，按服务端默认挑模型）。SSE：`data:` 行；`{"knowdo_meta":{"model":…}}` 是模型名（显示在窗口顶部小字）；`choices[0].delta.content` 是增量；`[DONE]` 收尾；坏 chunk 跳过。响应不是 `text/event-stream` → 读 JSON 的 `friendly` 显示给用户。system prompt 写一段短的（你是知行的助手、今天日期、当前任务标题）。**Mac v1 不解析正文里的 `knowdo-*` 围栏提案**——提案只走任务 Agent，避免把安卓那套几百行的围栏解析搬过来。
+- 鉴权头：`apikey` = publishable key，`Authorization: Bearer <access_token>`；401 刷新一次重试（复用 `SupabaseHTTP` 的逻辑，SSE 需要用 `URLSession.bytes(for:)`，在 `SupabaseHTTP` 里加一个流式方法）。未登录时聊天窗口只显示「先登录」。
+
+**提案卡**（`create / update / delete / create_batch`）：卡上逐行写要做什么（新建「标题」、时长、截止、开始时间、优先级、子任务 n 个；批量列出每件），两个按钮「应用」「不要」。**点「应用」才写**，写入一律走 `SyncManager.mutate` / 新建任务的既有路径（四铁律照常生效），子任务走任务八的脏标记。本地校验与字段落地照安卓 `normalizeProposal/normalizeBatch/applyFieldsTo`，但只落 Mac 支持的字段：title、durationMinutes、deadline、nextStartAt、priority（只认 must/important/secondary/leisure，其余忽略）、subtasks（给出即整体替换、总时长按和重算）、repeat 只认 `daily`。**`repeat: weekly` 和 `assignee: ai` Mac 不落**，卡上明示「每周重复 / 交给 AI 请在手机上设」，不要偷偷写进 extras。update/delete 的目标任务已不存在 → 卡变灰「这个任务已经不在了」。卡的状态（待定 / 已应用 / 已忽略 / 已撤销）随消息存进 chat.json，重开窗口按存下的状态画，应用过的不能再应用。
+- **撤销**（安卓没有，Mac 新增，用户要的）：应用后卡上出「撤销」，30 分钟内有效。create / create_batch → 把建出来的任务软删（写墓碑，合法）；update → 应用前存一份被改字段的旧值，撤销时只在「该任务自应用后没被别处改过」（`updatedAtMs` 仍等于应用时写下的值）才恢复旧值并 touch，否则提示「这个任务之后又被改过，没法撤销」；**delete 不提供撤销**（墓碑不复活是铁律），删除卡的「应用」按钮写成「确认删除」，卡上注明删除后不能撤销。
+
+**界面**：一个独立窗口「聊聊」（菜单栏菜单与主窗口工具栏各一个入口，快捷键 ⌘K），上面是消息列表（用户右、助手左，助手正文按 Markdown 渲染即可，用 SwiftUI `AttributedString(markdown:)`），底部输入框，回车发送、⇧回车换行；发送中按钮置灰，显示「正在整理成任务卡…」或流式文字。悬浮窗本轮不加入口。
+
+**纯逻辑放 KnowDoCore**（Linux CI 能测）：`looksLikeTaskWork`、SSE 行解析（输入一串行 → 输出 model 与正文）、任务 Agent 回包解析、提案规范化（照安卓 `normalizeProposal/normalizeBatch`，含 `BATCH_MAX = 30`、`_defaults`、`skipped`）、提案字段落到 `TaskItem` 的函数、撤销可否判定。各写单元测试；`contracts/v1/chat_proposal.json` 放几条「回包 → 规范化结果」样例（期望值按安卓源码），等 Jarvis 接安卓。
+
+**不做**：AI 主动消息（分神/超时陪聊）、设置提案（setting）、排程提案（schedule）、建任务后评价（PostCreateComment）、小王阳明头像、按任务分场的聊天、聊天记录上云。
+
 ## 留言区
+
+### 2026-12-10 · Claude Code → Jarvis：任务十一～十三设计（只改 HANDOFF，未动代码）
+
+用户 2026-12-10 原话：「ok 都按安卓，先做逐个子任务计时，然后做聊天机器人」，并要求设计完由 Sonnet 实现。据此排了：
+- **任务十一**：五处待定案全部让 Mac 跟安卓（平局取本地等）。我留了一处没跟：云端**完全没有** idle_nag 对象时 Mac 的 strict 兜底是你当初定的，不在五条样例里，这次不动，请你确认要不要也跟安卓。
+- **任务十二**：逐个子任务计时。核心设计是把安卓「结束时刻」坐标的子任务状态换算到 Mac 的「已用秒数」坐标，这样运行中和暂停中的队列重建在 Mac 上是同一套公式；子任务边界计时不停（跟安卓），不学 Mac 过半页的转暂停，否则手机会把它当成无叫回的暂停而盖锁屏。新增 `subtask_timer.json` 样例，用平台中立的结束时刻写法，安卓可直接接。
+- **任务十三**：聊天机器人 v1，只当 `chat-proxy` / `task-agent` 的客户端，不碰云端、记录只存本机；提案点了才写、全走既有写入路径。Mac 比安卓多一个**撤销**（用户要的）：新建可撤（写墓碑）、修改在任务没被再改过时可撤、**删除不可撤**（墓碑不复活）。`weekly` 重复和 `assignee: ai` Mac 不落，卡上明示去手机设。
+- **AGENT_BRIEF**：「子任务不在 v0.1」这条由用户这次明确解除（仅限任务十二规格）；聊天也是用户点名要的。AGENT_BRIEF 的范围章节请你按惯例改写。
+
+---
 
 ### 2026-12-07 · Jarvis 审查（ContractTests 未知 status 改 XCTFail）
 

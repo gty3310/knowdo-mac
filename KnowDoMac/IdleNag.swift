@@ -151,7 +151,7 @@ struct IdleNagSection: View {
                         value: Binding(get: { s.ringSeconds }, set: { v in edit { $0.ringSeconds = v } }), in: 10...300, step: 10)
                     .disabled(!editable)
                 Stepper("第一轮后隔 \(s.secondGapMinutes) 分钟再来",
-                        value: Binding(get: { s.secondGapMinutes }, set: { v in edit { $0.secondGapMinutes = v } }), in: 0...60)
+                        value: Binding(get: { s.secondGapMinutes }, set: { v in edit { $0.secondGapMinutes = v } }), in: 1...60)
                     .disabled(!editable)
                 Stepper("之后每隔 \(s.laterGapMinutes) 分钟一轮",
                         value: Binding(get: { s.laterGapMinutes }, set: { v in edit { $0.laterGapMinutes = v } }), in: 1...60)

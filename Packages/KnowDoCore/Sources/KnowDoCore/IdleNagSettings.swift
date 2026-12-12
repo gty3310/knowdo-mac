@@ -34,16 +34,24 @@ public struct IdleNagSettings: Equatable {
 
     public init() {}
 
+    /// 云端有 idle_nag 对象时的解析，逐项对齐安卓 IdleNag.adoptCloud（2026-12-10 用户定案「都按安卓」）：
+    /// 缺 profile 或不认识→standard；max_rounds 缺省 1；sound 缺省 false；数值夹取到安卓同款范围。
+    /// 注意：云端**根本没有** idle_nag 对象时不走这里，仍用上面 init() 的 strict 兜底（Jarvis 定的「别误压守卫页」）。
     public init(json o: [String: JSONValue]) {
+        profile = "standard"
+        maxRounds = 1
+        sound = false
         if let v = o["enabled"]?.boolValue { enabled = v }
         if let v = o["profile"]?.stringValue, ["gentle", "standard", "strict", "custom"].contains(v) { profile = v }
-        if let v = o["idle_minutes"]?.intValue, v > 0 { idleMinutes = v }
-        if let v = o["ring_seconds"]?.intValue, v > 0 { ringSeconds = v }
-        if let v = o["first_repeat_minutes"]?.intValue, v >= 0 { secondGapMinutes = v }
-        if let v = o["repeat_minutes"]?.intValue, v > 0 { laterGapMinutes = v }
+        if let v = o["idle_minutes"]?.intValue { idleMinutes = Self.clamp(v, 1, 240) }
+        if let v = o["ring_seconds"]?.intValue { ringSeconds = Self.clamp(v, 5, 600) }
+        if let v = o["first_repeat_minutes"]?.intValue { secondGapMinutes = Self.clamp(v, 1, 240) }
+        if let v = o["repeat_minutes"]?.intValue { laterGapMinutes = Self.clamp(v, 1, 240) }
         if let v = o["sound"]?.boolValue { sound = v }
         if let v = o["max_rounds"]?.intValue, v >= -1 { maxRounds = v }
     }
+
+    private static func clamp(_ v: Int, _ lo: Int, _ hi: Int) -> Int { max(lo, min(hi, v)) }
 
     /// 写回时叠加到云端原对象上（不认识的键原样保留）。
     public func apply(to o: inout [String: JSONValue]) {

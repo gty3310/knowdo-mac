@@ -13,7 +13,7 @@
     {"name": "parse_microseconds", "status": "agreed", "op": "parse_iso_ms", "input": "2026-10-24T05:00:00.123456+00:00", "expected_ms": 1792818000123},
     {"name": "parse_z_suffix", "status": "agreed", "op": "parse_iso_ms", "input": "2026-10-24T05:00:00.123Z", "expected_ms": 1792818000123},
     {"name": "parse_space_with_offset", "status": "agreed", "op": "parse_iso_ms", "input": "2026-12-07 09:30:00+08:00", "expected_ms": 1796607000000},
-    {"name": "parse_space_without_offset_is_local", "status": "decision-needed", "note": "安卓认 yyyy-MM-dd HH:mm:ss（无时区，按本机时区）；Mac 不认、返回 0。PostgREST 正常不会返回这种形态，是否要求 Mac 补上待定。", "op": "parse_iso_ms", "input": "2026-12-07 09:30:00", "expected_ms": 1796607000000},
+    {"name": "parse_space_without_offset_is_local", "status": "agreed", "note": "安卓认 yyyy-MM-dd HH:mm:ss（无时区，按本机时区）；Mac 不认、返回 0。PostgREST 正常不会返回这种形态；2026-12-10 定案按安卓，Mac 已补上（任务十一）。", "op": "parse_iso_ms", "input": "2026-12-07 09:30:00", "expected_ms": 1796607000000},
     {"name": "parse_garbage", "status": "agreed", "op": "parse_iso_ms", "input": "garbage", "expected_ms": 0}
   ]
 }

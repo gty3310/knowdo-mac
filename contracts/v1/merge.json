@@ -23,8 +23,8 @@
     },
     {
       "name": "tie_goes_to_local",
-      "status": "decision-needed",
-      "note": "安卓 mergeTasks 用 >=：updatedAtMs 相同取本地；Mac TaskMerge 平局取远端（注释称为多端收敛）。两端各自保留自己的版本时会长期不一致。改哪一边是同步语义，需用户/Jarvis 定。",
+      "status": "agreed",
+      "note": "安卓 mergeTasks 用 >=：updatedAtMs 相同取本地。2026-12-10 用户定案「都按安卓」，Mac TaskMerge 已改为平局取本地（任务十一）。",
       "input": {
         "local":  [{"id": "a", "title": "本机版本", "updatedAtMs": 1000}],
         "remote": [{"id": "a", "title": "云端版本", "updatedAtMs": 1000}]

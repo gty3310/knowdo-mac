@@ -22,7 +22,9 @@ public enum SbTime {
             v = String(v[..<dot]) + "." + frac + String(v[end...])
         }
         for p in ["yyyy-MM-dd'T'HH:mm:ss.SSSXXX", "yyyy-MM-dd'T'HH:mm:ssXXX",
-                  "yyyy-MM-dd HH:mm:ss.SSSXXX", "yyyy-MM-dd HH:mm:ssXXX"] {
+                  "yyyy-MM-dd HH:mm:ss.SSSXXX", "yyyy-MM-dd HH:mm:ssXXX",
+                  // 无偏移：按本机时区解析，对齐安卓 SbMapper（2026-12-10 用户定案「都按安卓」）
+                  "yyyy-MM-dd HH:mm:ss"] {
             if let d = fmt(p).date(from: v) { return Int64(d.timeIntervalSince1970 * 1000) }
         }
         return 0

@@ -19,10 +19,11 @@ final class KnowDoCoreTests: XCTestCase {
         XCTAssertEqual(merged.map(\.title), ["local"])
     }
 
-    func testMergeTieTakesRemote() {
+    /// 平局取本地（对齐安卓 SbSync.mergeTasks 的 >=，2026-12-10 用户定案）
+    func testMergeTieTakesLocal() {
         let merged = TaskMerge.merge(local: [task("a", 100, title: "local")],
                                      remote: [task("a", 100, title: "remote")])
-        XCTAssertEqual(merged.map(\.title), ["remote"])
+        XCTAssertEqual(merged.map(\.title), ["local"])
     }
 
     func testTombstoneDoesNotResurrect() {

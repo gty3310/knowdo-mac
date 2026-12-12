@@ -15,6 +15,13 @@ struct KnowDoMacApp: App {
         }
         .defaultSize(width: 560, height: 720)
 
+        // 聊天机器人 v1（任务十三）：独立窗口，⌘K 打开
+        Window("聊聊", id: "chat") {
+            ChatView()
+        }
+        .defaultSize(width: 460, height: 640)
+        .keyboardShortcut("k", modifiers: .command)
+
         MenuBarExtra {
             MenuBarMenuView()
         } label: {
@@ -89,6 +96,10 @@ struct MenuBarMenuView: View {
         Button("显示悬浮小窗") { FloatingPanelController.reveal() }
         Button("打开日历") {
             openWindow(id: "calendar")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Button("聊聊（⌘K）") {
+            openWindow(id: "chat")
             NSApp.activate(ignoringOtherApps: true)
         }
         Divider()

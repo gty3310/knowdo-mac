@@ -52,6 +52,8 @@ struct ContentView: View {
                     .foregroundColor(.secondary)
             }
             Spacer()
+            Button("聊聊") { openWindow(id: "chat") }
+                .help("和知行助手聊聊，也能让它帮你建/改/删任务（⌘K）")
             Button("日历") { openWindow(id: "calendar") }
             Button("设置") { showSettings = true }
             Button("＋ 新任务") { editing = TaskItem.createNew() }

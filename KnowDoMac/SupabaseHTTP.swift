@@ -42,6 +42,52 @@ final class SupabaseHTTP {
                            prefer: "resolution=merge-duplicates,return=minimal")
     }
 
+    // MARK: - Edge Function（聊天机器人 v1，任务十三）
+
+    /// 非流式调用（task-agent）：不按状态码抛错，返回 (正文, 状态码)，由调用方判 404/ok:false；
+    /// 401 刷新 token 后重试一次。没登录时 Authorization 用 publishable key（安卓同款）。
+    func functionPost(path: String, body: Data, timeout: TimeInterval) async throws -> (Data, Int) {
+        let call: () async throws -> (Data, Int) = {
+            var req = await self.functionRequest(path: path, body: body, accept: "application/json")
+            req.timeoutInterval = timeout
+            let (data, resp) = try await self.session.data(for: req)
+            return (data, (resp as? HTTPURLResponse)?.statusCode ?? 0)
+        }
+        let first = try await call()
+        if first.1 == 401 {
+            try await SupabaseAuth.shared.refreshSession()
+            return try await call()
+        }
+        return first
+    }
+
+    /// 流式调用（chat-proxy，SSE）：返回字节流与响应头；401 刷新 token 后重试一次。
+    func functionStream(path: String, body: Data) async throws -> (URLSession.AsyncBytes, HTTPURLResponse) {
+        let call: () async throws -> (URLSession.AsyncBytes, HTTPURLResponse) = {
+            var req = await self.functionRequest(path: path, body: body, accept: "text/event-stream")
+            req.timeoutInterval = 90      // 两次数据之间的间隔上限（安卓 readTimeout 90 秒）
+            let (bytes, resp) = try await self.session.bytes(for: req)
+            guard let h = resp as? HTTPURLResponse else { throw SupabaseError.httpError(0, "no response") }
+            return (bytes, h)
+        }
+        let first = try await call()
+        if first.1.statusCode == 401 {
+            first.0.task.cancel()
+            try await SupabaseAuth.shared.refreshSession()
+            return try await call()
+        }
+        return first
+    }
+
+    private func functionRequest(path: String, body: Data, accept: String) async -> URLRequest {
+        var req = request(path: path, method: "POST")
+        req.httpBody = body
+        req.setValue(accept, forHTTPHeaderField: "Accept")
+        let token = await SupabaseAuth.shared.accessToken
+        req.setValue("Bearer \(token ?? apiKey)", forHTTPHeaderField: "Authorization")
+        return req
+    }
+
     // MARK: - 内部
 
     private func restCall(method: String, path: String, body: Data?, prefer: String?) async throws -> Data {

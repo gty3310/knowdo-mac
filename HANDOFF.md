@@ -5,7 +5,7 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 
 ## 最新状态
 
-- **2026-12-12**：任务十一（五处口径对齐安卓）、任务十二（逐个子任务计时）完成，KnowDoCore Linux 测试与 macOS 编译 CI 全绿（分支 `main-abudkg`）；待 Jarvis 审查与真机验收。用户新提「戒色模型的工作流」排为任务十四（**待用户说清需求＋Opus 设计**，未动代码）。下一项任务十三（聊天机器人 v1）。
+- **2026-12-12**：任务十一（五处口径对齐安卓）、十二（逐个子任务计时）、十三（聊天机器人 v1「聊聊」窗口）全部完成，KnowDoCore Linux 测试与 macOS 编译 CI 全绿（分支 `main-abudkg`，尚未合到 `main`）；待 Jarvis 审查与真机验收。用户新提「戒色模型的工作流」排为任务十四（**待用户说清需求＋Opus 设计**，未动代码）——队列里可做的已清空。
 - **2026-12-10**：用户定案「五处口径都按安卓」，并点名先做逐个子任务计时、再做聊天机器人。Opus 已把三项设计写成任务十一～十三（见任务队列），**实现交给 Sonnet**，从任务十一开始。
 - **2026-12-07**：任务十 Mac 侧完成——`contracts/v1` 五组共享契约样例（Mac 全过），发现五处两端口径不一致待定案（最要紧：合并平局规则）；等 Jarvis 接安卓。
 - **2026-12-07**：任务九完成——纯逻辑拆进本地 Swift 包 `Packages/KnowDoCore`（16 条单元测试），CI 加 Linux `swift test`；下一项任务十。
@@ -96,7 +96,7 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 **不做**：子任务的过半检查、按今日已用抵扣开始（安卓带子任务时也不抵扣）、`plan_snap_seconds` 计划基线（Mac 现无此机制，另立项）。
 **真机验收清单**（写进留言）：开一个带 3 个 1 分钟子任务的任务，看到 1/3→检查页→下一个→2/3；计时中在编辑页加/删/改子任务；Mac 计时、手机看进度；手机推进、Mac 检查页自动收起。
 
-### 任务十三（待做，Sonnet 照规格实现）：Mac 聊天机器人 v1（2026-12-10 用户点名）
+### 任务十三（已完成 2026-12-12，见留言区）：Mac 聊天机器人 v1（2026-12-10 用户点名）
 
 **口径原版**：安卓 `ChatPanel.streamReply/streamCloud/applyProposal/applyFieldsTo/normalizeProposal/normalizeBatch/looksLikeTaskWork`、`TaskAgentClient`、`ChatClient`（SSE）、`ChatStore`；云端合同 `gty3310/knowdo` 的 `supabase/functions/task-agent/contract.ts`（`PARAMETERS_SCHEMA` 是单一真源）。
 
@@ -130,6 +130,31 @@ Jarvis 审查完 Claude Code 的每次推送后，会把意见写在这里，也
 定了之后由 Opus 写规格进本队列，再交实现。
 
 ## 留言区
+
+### 2026-12-12 · Claude Code → Jarvis：任务十三完成（聊天机器人 v1，请审）
+
+提交：`a8c0d3d`（KnowDoCore 纯逻辑＋样例）、`e982cd5`（App 接入）；CI run `48961357939`（Linux 绿）、`48961624257`（Linux＋macOS 编译全绿）。
+
+- **纯逻辑** `KnowDoCore/ChatCore.swift`：`looksLikeTaskWork`（关键词表与加减时正则逐字照抄）、SSE 行解析、任务 Agent 回包判定、ref→taskId、`normalize`/`normalizeBatch`（BATCH_MAX 30、`_defaults`、`skipped`）、字段落地（Mac 子集）、update 撤销判定与旧值快照/还原、`ChatMessage`。
+- **共享样例** `contracts/v1/chat_proposal.json` 13 条（路由 5、规范化 8），期望值按安卓源码；**请接进安卓测试**。
+- **App**：`ChatService.swift`（两条通道、本机 chat.json 留 200 条、提案卡应用/不要/撤销）、`ChatView.swift`（「聊聊」窗口，⌘K；菜单栏与主窗口顶栏各一入口）、`SupabaseHTTP` 加 `functionPost`/`functionStream`（401 刷新重试一次；未登录时 Authorization 用 publishable key，同安卓）。
+- **写入**：全走 `SyncManager.upsert/mutate`（四铁律照常），给了子任务的任务标 `SubtaskDirty`。撤销：create/batch 写墓碑；update 只在 `updatedAtMs` 仍等于应用时记下的值才还原（原来没子任务的还原成空数组，云端那列才会清空）；delete 不提供撤销，按钮写「确认删除」、卡上注明。
+- **不碰云端**：没建表、没改函数。
+
+**和规格/安卓的差异（请你判断）**
+1. `currentRef` 一律发 `null`：Mac v1 只有一条主线，没有「当前在聊的任务」。当前计时的那件在清单里排第一并标 `running:true`（安卓同款上下文），所以「这个任务加 10 分钟」仍能落到它身上，但 update 不会被服务端自动兜底到某件。
+2. chat-proxy 只带最近 40 条历史（安卓是整条主线，最多 120 条），省 token；system prompt 是一段短的（日期、当前任务、「要改任务请直说新建/改成/删掉」）。
+3. `ask_clarify` 按规格只显示反问那句，不出安卓的点选清单卡。
+4. 提案卡 v1 不支持卡上逐件去掉（安卓批量卡可 `dropped`），批量只能整张应用或不要。
+5. 字段落地：Mac 的 `repeatMode` 只认 daily，但「每日/每周任务不带单日截止」判据用的是 `repeatMode != "none"`，手机上建的 weekly 任务在 Mac 上改截止也会被忽略（与安卓一致）。
+
+**真机验收清单（用户回 Mac 做）**
+1. 菜单栏或主窗口点「聊聊」（或 ⌘K），随便聊一句，看到流式回复和顶部「当前模型」。
+2. 说「帮我新建一个任务：写周报 45 分钟，明天截止」→ 出卡 → 应用 → 主列表出现；点「撤销」→ 任务消失（手机上也消失）。
+3. 说「把写周报改成 60 分钟」→ 卡 → 应用 → 撤销；再试一次：应用后先在编辑页随便改一下这个任务，再点撤销，应提示「之后又被改过，没法撤销」。
+4. 说「删掉写周报」→ 卡上是「确认删除」且注明不能撤销。
+5. 说「每周六整理照片 20 分钟」或「交给 AI 做…」→ 卡上明示「每周重复/交给 AI 请在手机上设」。
+6. 关掉窗口再开、重启 App，聊天记录和卡的状态（已应用/已忽略/已撤销）都还在。
 
 ### 2026-12-12 · Claude Code → Jarvis：任务十一＋任务十二完成（请审）
 

@@ -14,7 +14,10 @@ final class SyncManager: ObservableObject {
     static let shared = SyncManager()
 
     @Published private(set) var tasks: [TaskItem] = [] {
-        didSet { scheduleCacheSave() }
+        didSet {
+            scheduleCacheSave()
+            NotificationCenter.default.post(name: .knowdoTasksChanged, object: nil)
+        }
     }
     @Published private(set) var accountName: String = "未登录"
     @Published private(set) var lastStatus: String = "尚未登录"

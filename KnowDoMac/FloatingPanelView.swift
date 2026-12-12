@@ -74,6 +74,16 @@ struct FloatingPanelView: View {
                     .background(RoundedRectangle(cornerRadius: 6).fill(Color.orange.opacity(0.18)))
             }
 
+            // 子任务模式（任务十二）：大字显示当前子任务剩余，这一行标出第几个子任务与任务总剩余
+            if let sub = subLine(for: task) {
+                Text(sub)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundColor(.white.opacity(0.8))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+
             // 时间行：左剩余大字，右「已用 / 共计划」
             HStack(alignment: .bottom, spacing: 8) {
                 Text(clockText(remaining(for: task)))
@@ -265,7 +275,16 @@ struct FloatingPanelView: View {
         if timer.running == nil, timer.isPaused(task.id), timer.paused?.pauseReason != nil {
             return "⏸ 暂停「\(task.title)」"
         }
+        if timer.slot(for: task.id) != nil, let label = timer.subLabel, let r = timer.subRemainingSeconds {
+            return "\(label) · \(clockText(r))"
+        }
         return task.title
+    }
+
+    /// 子任务模式下的小字行：「i/n 子任务名 · 任务剩 mm:ss」；不在子任务模式为 nil。
+    private func subLine(for task: TaskItem) -> String? {
+        guard timer.slot(for: task.id) != nil, let label = timer.subLabel else { return nil }
+        return "子任务 \(label) · 任务剩 \(clockText(timer.remainingSeconds))"
     }
 
     /// 小胶囊右侧：暂停带目的时换成「目的 emoji＋目的名＋还剩」。
@@ -287,7 +306,7 @@ struct FloatingPanelView: View {
     }
 
     private func remaining(for task: TaskItem) -> Int {
-        if timer.slot(for: task.id) != nil { return timer.remainingSeconds }
+        if timer.slot(for: task.id) != nil { return timer.subRemainingSeconds ?? timer.remainingSeconds }
         return max(0, task.durationMinutes * 60)
     }
 

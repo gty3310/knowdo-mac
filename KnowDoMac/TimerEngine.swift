@@ -11,6 +11,8 @@ final class TimerEngine: ObservableObject {
     @Published private(set) var paused: TimerSlot? = nil
     @Published private(set) var remainingSeconds: Int = 0
     @Published private(set) var elapsedSeconds: Int = 0
+    /// 子任务模式下当前子任务剩余秒数（不在子任务模式为 nil）；悬浮窗/列表/菜单栏显示用。
+    @Published private(set) var subRemainingSeconds: Int? = nil
 
     private var segmentStart: Date? = nil
     private var ticker: Timer? = nil
@@ -18,6 +20,10 @@ final class TimerEngine: ObservableObject {
     private let slotsKey = "timerSlots.v1"
     private var silentNextNudgeMs: Int64 = 0
     private var nudgePosted = false
+    /// 计时归属另一台设备（安卓 SbTimerSync K_REMOTE_OWNED）：镜像端不重建子任务队列，由拥有端处理后推过来。
+    /// 本机任何本地动作（persist(notify: true) 即推送）都会把归属拿回来。
+    private var remoteOwned = false
+    private var tasksObserver: NSObjectProtocol? = nil
 
     var currentSlot: TimerSlot? { running ?? paused }
     var currentTask: TaskItem? {
@@ -35,6 +41,17 @@ final class TimerEngine: ObservableObject {
         ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             self?.tick()
         }
+        tasksObserver = NotificationCenter.default.addObserver(
+            forName: .knowdoTasksChanged, object: nil, queue: .main
+        ) { _ in
+            Task { @MainActor in TimerEngine.shared.resyncSubtasks() }
+        }
+    }
+
+    /// 子任务模式下的显示文字「i/n 子任务名」；不在子任务模式为 nil。
+    var subLabel: String? {
+        guard let s = currentSlot, s.subActive, let i = s.subIndex else { return nil }
+        return "\(i + 1)/\(s.subCount ?? 0) \(s.subTitle ?? "")"
     }
 
     // MARK: - 基本动作
@@ -54,15 +71,20 @@ final class TimerEngine: ObservableObject {
         // 正在跑别的任务：先把它压进暂停槽（更早的暂停槽计时状态让位丢弃，已计时段都在 SessionLog 里）
         if var r = running {
             r.accumulatedSeconds = liveElapsed(of: r)
+            if r.subActive { r.subFired = false }
             SessionStore.shared.close()
             paused = r
             running = nil
             segmentStart = nil
         }
-        running = TimerSlot(taskId: taskId,
+        var slot = TimerSlot(taskId: taskId,
                              plannedSeconds: max(1, task.durationMinutes) * 60,
                              accumulatedSeconds: 0,
                              halfFired: false)
+        // 有子任务：直接从第一个子任务开始计时，总时长＝子任务之和（安卓 beginSubtasks；带子任务不按今日已用抵扣）
+        let subs = task.subtasks
+        if !subs.isEmpty { SubtaskTimer.begin(&slot, subs: subs) }
+        running = slot
         segmentStart = Date()
         SessionStore.shared.open(taskId: taskId, title: task.title)
         refreshNumbers()
@@ -72,6 +94,7 @@ final class TimerEngine: ObservableObject {
     func pause() {
         guard var r = running else { return }
         r.accumulatedSeconds = liveElapsed(of: r)
+        if r.subActive { r.subFired = false }   // 安卓暂停槽不带 sub_fired：恢复后边界已到会再弹一次
         SessionStore.shared.close()
         paused = r
         running = nil
@@ -84,6 +107,7 @@ final class TimerEngine: ObservableObject {
         guard let p = paused else { return }
         if var r = running {
             r.accumulatedSeconds = liveElapsed(of: r)
+            if r.subActive { r.subFired = false }
             SessionStore.shared.close()
             paused = r
         } else {
@@ -182,10 +206,10 @@ final class TimerEngine: ObservableObject {
     func extend(minutes: Int) {
         guard minutes > 0 else { return }
         if var r = running {
-            r.plannedSeconds += minutes * 60
+            SubtaskTimer.extend(&r, addSec: minutes * 60)   // 子任务模式下当前子任务边界一起顺延
             running = r
         } else if var p = paused {
-            p.plannedSeconds += minutes * 60
+            SubtaskTimer.extend(&p, addSec: minutes * 60)
             p.clearPauseMeta()
             paused = nil
             running = p
@@ -197,6 +221,63 @@ final class TimerEngine: ObservableObject {
         }
         refreshNumbers()
         persist()
+    }
+
+    // MARK: - 逐个子任务计时（任务十二）
+
+    /// 子任务检查页「下一个」/「跳过」：下一个子任务从现在起给完整时长（安卓 ACTION_SUB_ADVANCE）。
+    func advanceSubtask() {
+        guard var r = running, r.subActive,
+              let task = SyncManager.shared.task(id: r.taskId) else { return }
+        let subs = task.subtasks
+        guard SubtaskTimer.advance(&r, subs: subs, elapsed: liveElapsed(of: r)) else { return }
+        r.subSnapshot = SubtaskTimer.snaps(subs)
+        running = r
+        refreshNumbers()
+        persist()
+    }
+
+    /// 任务列表变了：计时/暂停中任务的子任务列表与本轮快照不同就重建队列（安卓 TimerResync.check → handleSubResync）。
+    /// 镜像端不重建（拥有端处理后推过来）；结束页已出（到时停住的暂停槽）只更新快照、不搅动。
+    func resyncSubtasks() {
+        if remoteOwned { return }
+        let isRunning = running != nil
+        guard var slot = running ?? paused,
+              let task = SyncManager.shared.task(id: slot.taskId), !task.deleted else { return }
+        let subs = task.subtasks
+        guard SubtaskTimer.needsRebuild(slot, subs: subs) else { return }
+        if !isRunning, slot.plannedSeconds > 0, slot.accumulatedSeconds >= slot.plannedSeconds {
+            slot.subSnapshot = SubtaskTimer.snaps(subs)
+            paused = slot
+            persist(notify: false)
+            return
+        }
+        let elapsed = isRunning ? liveElapsed(of: slot) : slot.accumulatedSeconds
+        let outcome = SubtaskTimer.rebuild(&slot, news: subs, elapsed: elapsed, paused: !isRunning)
+        if isRunning { running = slot } else { paused = slot }
+        refreshNumbers()
+        persist(notify: outcome != .unchanged)
+        // .finishNow：plannedSeconds 已等于已用，下一 tick 由 checkEnd 走结束页
+    }
+
+    /// 子任务边界到点（安卓 tick 里的子任务分支）：计时不停，弹子任务检查页；最后一个子任务交给 checkEnd。
+    /// 别的全屏页在显就等下一 tick（同 checkResumeCall）。
+    private func checkSubBoundary() {
+        guard var r = running, r.subActive, r.subFired != true,
+              let end = r.subEndElapsed, let i = r.subIndex,
+              liveElapsed(of: r) >= end else { return }
+        let count = r.subCount ?? 0
+        let isLast = i >= count - 1
+        if !isLast, OverlayManager.shared.isShowing { return }
+        r.subFired = true
+        running = r
+        persist(notify: false)
+        guard !isLast, let task = SyncManager.shared.task(id: r.taskId) else { return }
+        let subs = task.subtasks
+        let minutes = subs.first(where: { $0.id == r.subId })?.minutes
+            ?? (i < subs.count ? subs[i].minutes : max(1, r.plannedSeconds / 60))
+        OverlayManager.shared.showSubCheck(task: task, index: i, count: count,
+                                           subTitle: r.subTitle ?? "", subMinutes: max(1, minutes))
     }
 
     /// autoStart 入口：没在计时才开始；成功后把桥上的 autoStart 清掉写回。
@@ -215,6 +296,7 @@ final class TimerEngine: ObservableObject {
 
     private func tick() {
         refreshNumbers()
+        checkSubBoundary()
         checkHalf()
         checkEnd()
         checkStartReminders()
@@ -292,10 +374,11 @@ final class TimerEngine: ObservableObject {
             elapsedSeconds = 0
             remainingSeconds = 0
         }
+        subRemainingSeconds = currentSlot?.subRemaining(elapsed: elapsedSeconds)
     }
 
     private func checkHalf() {
-        guard var r = running, !r.halfFired, r.plannedSeconds > 0 else { return }
+        guard var r = running, !r.halfFired, !r.subActive, r.plannedSeconds > 0 else { return }  // 子任务模式不弹过半
         let elapsed = liveElapsed(of: r)
         guard elapsed * 2 >= r.plannedSeconds, elapsed < r.plannedSeconds else { return }
         // 过半：先落段转暂停，再弹全屏检查页（继续/完成/暂停三键，与安卓一致）
@@ -352,14 +435,17 @@ final class TimerEngine: ObservableObject {
         var running: TimerSlot?
         var paused: TimerSlot?
         var segmentStartMs: Int64
+        var remoteOwned: Bool? = nil
     }
 
     /// notify=false：应用远端状态时不要再通知 TimerSync 推回云端（防回声）。
     func persist(notify: Bool = true) {
+        if notify { remoteOwned = false }       // 本地动作要推送 → 归属回到本机
         let p = Persisted(
             running: running,
             paused: paused,
-            segmentStartMs: segmentStart.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0)
+            segmentStartMs: segmentStart.map { Int64($0.timeIntervalSince1970 * 1000) } ?? 0,
+            remoteOwned: remoteOwned)
         if let data = try? JSONEncoder().encode(p) {
             UserDefaults.standard.set(data, forKey: slotsKey)
         }
@@ -385,6 +471,7 @@ final class TimerEngine: ObservableObject {
             o["phase"] = "running"
             o["started_at"] = TimerMath.virtualStartedAt(segmentStartMs: seg, accumulated: r.accumulatedSeconds)
             o["duration_seconds"] = r.plannedSeconds
+            o.merge(SubtaskTimer.pushFields(r, running: true, elapsed: liveElapsed(of: r), nowMs: nowMs())) { _, n in n }
         } else if let p = paused {
             o["task_id"] = p.taskId
             o["task_title"] = SyncManager.shared.task(id: p.taskId)?.title ?? ""
@@ -395,6 +482,7 @@ final class TimerEngine: ObservableObject {
             if let r = p.pauseReason { o["pause_reason"] = r }
             if let e = p.pauseEmoji, !e.isEmpty { o["pause_emoji"] = e }
             if p.pauseSilent == true { o["pause_silent"] = true }
+            o.merge(SubtaskTimer.pushFields(p, running: false, elapsed: p.accumulatedSeconds, nowMs: nowMs())) { _, n in n }
         }
         o["updated_by"] = myDeviceId()
         o["updated_at"] = nowMs()
@@ -423,14 +511,18 @@ final class TimerEngine: ObservableObject {
                 // 远端早就过了结束点（那台设备关了/没处理），别在这里突然响铃：落成「到时的暂停」
                 changed = mirrorPaused(st, accumulated: st.duration)
             case .running(let el):
+                let now = nowMs()
+                var probe = TimerSlot(taskId: st.taskId, plannedSeconds: st.duration,
+                                      accumulatedSeconds: el, halfFired: el * 2 >= st.duration)
+                SubtaskTimer.mirrorRunning(&probe, remote: st, elapsed: el, nowMs: now)
                 if let r = running, r.taskId == st.taskId, r.plannedSeconds == st.duration,
-                   abs(liveElapsed(of: r) - el) < 2 {
-                    break   // 已经是同一个倒计时
+                   abs(liveElapsed(of: r) - el) < 2, sameSub(r, probe) {
+                    break   // 已经是同一个倒计时（子任务序号与边界也一致，对齐安卓 same 判据）
                 }
                 if running != nil { SessionStore.shared.close() }
                 if paused?.taskId == st.taskId { paused = nil }
-                running = TimerSlot(taskId: st.taskId, plannedSeconds: st.duration,
-                                    accumulatedSeconds: el, halfFired: el * 2 >= st.duration)
+                probe.subSnapshot = SyncManager.shared.task(id: st.taskId).map { SubtaskTimer.snaps($0.subtasks) }
+                running = probe
                 segmentStart = Date()
                 changed = true
             }
@@ -446,6 +538,7 @@ final class TimerEngine: ObservableObject {
             }
         }
 
+        remoteOwned = st.phase == "running" || st.phase == "paused"
         if changed {
             refreshNumbers()
             persist(notify: false)
@@ -458,9 +551,13 @@ final class TimerEngine: ObservableObject {
     }
 
     private func mirrorPaused(_ st: RemoteTimerState, accumulated: Int) -> Bool {
+        var probe = TimerSlot(taskId: st.taskId, plannedSeconds: st.duration,
+                              accumulatedSeconds: accumulated, halfFired: false)
+        SubtaskTimer.mirrorPaused(&probe, remote: st, accumulated: accumulated)
         if running == nil, let p = paused, p.taskId == st.taskId,
            p.plannedSeconds == st.duration, abs(p.accumulatedSeconds - accumulated) < 2,
-           p.pauseReason == st.pauseReason, (p.pauseSilent ?? false) == st.pauseSilent {
+           p.pauseReason == st.pauseReason, (p.pauseSilent ?? false) == st.pauseSilent,
+           sameSub(p, probe) {
             return false
         }
         if running != nil { SessionStore.shared.close() }
@@ -472,8 +569,22 @@ final class TimerEngine: ObservableObject {
         slot.pauseEmoji = st.pauseEmoji
         slot.pauseSilent = st.pauseSilent ? true : nil
         slot.remote = true      // 叫回由发起暂停的那台设备负责，本机只显示
+        if probe.subActive {
+            slot.subIndex = probe.subIndex; slot.subId = probe.subId; slot.subTitle = probe.subTitle
+            slot.subCount = probe.subCount; slot.subEndElapsed = probe.subEndElapsed; slot.subFired = false
+            slot.halfFired = true
+        }
+        slot.subSnapshot = SyncManager.shared.task(id: st.taskId).map { SubtaskTimer.snaps($0.subtasks) }
         paused = slot
         return true
+    }
+
+    /// 子任务态是否「同一个」：都不在子任务模式，或序号相同且边界相差不到 2 秒（安卓 same 判据）。
+    private func sameSub(_ a: TimerSlot, _ b: TimerSlot) -> Bool {
+        if !a.subActive && !b.subActive { return true }
+        guard a.subActive, b.subActive, a.subIndex == b.subIndex,
+              let x = a.subEndElapsed, let y = b.subEndElapsed else { return false }
+        return abs(x - y) < 2
     }
 
     /// App 正常退出时调用（AppDelegate.applicationWillTerminate）：
@@ -481,6 +592,7 @@ final class TimerEngine: ObservableObject {
     func prepareForTermination() {
         if var r = running {
             r.accumulatedSeconds = liveElapsed(of: r)
+            if r.subActive { r.subFired = false }
             SessionStore.shared.close()
             if paused == nil { paused = r }
             running = nil
@@ -493,6 +605,7 @@ final class TimerEngine: ObservableObject {
         guard let data = UserDefaults.standard.data(forKey: slotsKey),
               let p = try? JSONDecoder().decode(Persisted.self, from: data) else { return }
         paused = p.paused
+        remoteOwned = p.remoteOwned ?? false
         if var q = paused, q.pauseSilent != true, q.resumeAtMs != nil {
             q.resumeFired = false       // 重启前没处理完的叫回页，到点（或已过点）再弹一次
             paused = q
@@ -503,6 +616,7 @@ final class TimerEngine: ObservableObject {
                 let el = Int((nowMs() - p.segmentStartMs) / 1000)
                 r.accumulatedSeconds = min(r.plannedSeconds, r.accumulatedSeconds + max(0, el))
             }
+            if r.subActive { r.subFired = false }
             if paused == nil { paused = r }
             running = nil
         }

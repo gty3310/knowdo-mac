@@ -364,3 +364,117 @@ struct ChipStyle: ButtonStyle {
             .foregroundColor(on ? Color(white: 0.12) : .white)
     }
 }
+
+/// 子任务检查页（任务十二，对齐安卓 CheckActivity.showSub / showSubExtend，文案逐字同 Strings.subCheck*）：
+/// 计时不停（与安卓一致，不学过半页转暂停）。下一个（回车）/ 加时 / 跳过 / 整个任务完成。
+/// 安卓加时前有「动机门」，Mac 到时页没有，这里也不加。
+struct SubCheckView: View {
+    let task: TaskItem
+    let index: Int          // 0 起
+    let count: Int
+    let subTitle: String
+    let subMinutes: Int     // 当前子任务计划分钟（+50% 按它算）
+    @State private var extending = false
+    @State private var customMinutes: String = ""
+
+    private var subtitle: String { "\(task.title) · 子任务 \(index + 1)/\(count)「\(subTitle)」做完了吗？" }
+
+    var body: some View {
+        OverlayScaffold {
+            if extending { extendPage } else { mainPage }
+        }
+    }
+
+    private var mainPage: some View {
+        Group {
+            Text("✓ 子任务时间到")
+                .font(.system(size: 32, weight: .bold))
+                .foregroundColor(.white)
+            Text(subtitle)
+                .font(.system(size: 17))
+                .foregroundColor(.white.opacity(0.8))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 560)
+                .padding(.bottom, 10)
+            Button("下一个") {
+                TimerEngine.shared.advanceSubtask()
+                OverlayManager.shared.dismiss()
+            }
+            .buttonStyle(OverlayButtonStyle(primary: true))
+            .keyboardShortcut(.return, modifiers: [])
+            Text("Enter")
+                .font(.system(size: 12))
+                .foregroundColor(.white.opacity(0.45))
+            HStack(spacing: 14) {
+                Button("加时") { extending = true }
+                    .buttonStyle(OverlayButtonStyle())
+                Button("跳过") {
+                    TimerEngine.shared.advanceSubtask()
+                    OverlayManager.shared.dismiss()
+                }
+                .buttonStyle(OverlayButtonStyle())
+                Button("整个任务完成") {
+                    TimerEngine.shared.completeCurrent()
+                    OverlayManager.shared.dismiss()
+                }
+                .buttonStyle(OverlayButtonStyle())
+            }
+            .padding(.top, 8)
+        }
+    }
+
+    private var extendPage: some View {
+        let half = max(1, subMinutes / 2)
+        return Group {
+            Text("加时")
+                .font(.system(size: 32, weight: .bold))
+                .foregroundColor(.white)
+            Text(subtitle)
+                .font(.system(size: 17))
+                .foregroundColor(.white.opacity(0.8))
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: 560)
+            Text("没做完？加一点时间：")
+                .font(.system(size: 15))
+                .foregroundColor(.white.opacity(0.6))
+                .padding(.top, 6)
+            HStack(spacing: 12) {
+                extendButton("+50%（+\(half) 分钟）", minutes: half, key: "Q", keyEquivalent: "q")
+                extendButton("+5 分钟", minutes: 5, key: "W", keyEquivalent: "w")
+                extendButton("+10 分钟", minutes: 10, key: "E", keyEquivalent: "e")
+                extendButton("+15 分钟", minutes: 15, key: nil, keyEquivalent: nil)
+            }
+            HStack(spacing: 10) {
+                TextField("或输入想加的分钟数", text: $customMinutes)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 170)
+                Button("按输入加时") {
+                    if let m = Int(customMinutes.trimmingCharacters(in: .whitespaces)), m > 0 {
+                        TimerEngine.shared.extend(minutes: m)
+                        OverlayManager.shared.dismiss()
+                    }
+                }
+                .buttonStyle(OverlayButtonStyle())
+            }
+            Button("返回") { extending = false }
+                .buttonStyle(OverlayButtonStyle())
+                .keyboardShortcut(.escape, modifiers: [])
+                .padding(.top, 6)
+        }
+    }
+
+    @ViewBuilder
+    private func extendButton(_ label: String, minutes: Int, key: String?, keyEquivalent: KeyEquivalent?) -> some View {
+        let b = Button {
+            TimerEngine.shared.extend(minutes: minutes)
+            OverlayManager.shared.dismiss()
+        } label: {
+            VStack(spacing: 1) {
+                Text(label)
+                if let key { Text(key).font(.system(size: 10)).opacity(0.55) }
+            }
+        }
+        .buttonStyle(OverlayButtonStyle())
+        if let k = keyEquivalent { b.keyboardShortcut(k, modifiers: []) } else { b }
+    }
+}

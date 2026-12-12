@@ -37,8 +37,13 @@ struct MenuBarLabelView: View {
                     Text("⏸ \(p.pauseEmoji ?? "")\(r) \(clockText(timer.pauseRemainingSeconds() ?? 0))")
                         .lineLimit(1)
                 } else {
-                    Text("\(t.title) \(clockText(displaySeconds(for: t)))")
-                        .lineLimit(1)
+                    if timer.slot(for: t.id) != nil, let label = timer.subLabel, let r = timer.subRemainingSeconds {
+                        Text("\(label) · \(clockText(r))")      // 子任务模式：i/n 子任务名 · 子任务剩余
+                            .lineLimit(1)
+                    } else {
+                        Text("\(t.title) \(clockText(displaySeconds(for: t)))")
+                            .lineLimit(1)
+                    }
                 }
             } else {
                 Text("知行")
@@ -68,6 +73,9 @@ struct MenuBarMenuView: View {
                 Button("换个目的…") { PauseCardController.shared.show(taskId: t.id) }
             } else {
                 Text("\(t.title) · 剩 \(clockText(displaySeconds(for: t)))")
+                if timer.slot(for: t.id) != nil, let label = timer.subLabel, let r = timer.subRemainingSeconds {
+                    Text("子任务 \(label) · 剩 \(clockText(r))")
+                }
                 Button(timer.isRunning(t.id) ? "暂停…" : (timer.isPaused(t.id) ? "继续" : "开始")) {
                     timer.toggle(taskId: t.id)
                 }

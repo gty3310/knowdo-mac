@@ -97,9 +97,15 @@ struct ContentView: View {
                 .foregroundColor(.secondary)
             Spacer()
             if let ct = timer.currentTask {
+                if let label = timer.subLabel, let r = timer.subRemainingSeconds {
+                    Text("● \(ct.title) · 子任务 \(label) 剩 \(clockText(r)) · 任务剩 \(clockText(timer.remainingSeconds))")
+                        .font(.system(size: 11))
+                        .foregroundColor(.green)
+                } else {
                 Text("● \(ct.title) · 剩 \(clockText(timer.remainingSeconds))")
                     .font(.system(size: 11))
                     .foregroundColor(.green)
+                }
             }
         }
         .padding(.horizontal, 14)
@@ -175,7 +181,14 @@ struct TaskRowView: View {
     }
 
     private var leftText: String {
-        if let remain = rowRemaining { return String(format: "%d:%02d", remain / 60, remain % 60) }
+        if let remain = rowRemaining {
+            // 子任务模式（任务十二）：显示「i/n 子任务剩余」
+            if let slot = timer.slot(for: task.id), let i = slot.subIndex,
+               let r = slot.subRemaining(elapsed: timer.isRunning(task.id) ? timer.elapsedSeconds : slot.accumulatedSeconds) {
+                return String(format: "%d/%d %d:%02d", i + 1, slot.subCount ?? 0, r / 60, r % 60)
+            }
+            return String(format: "%d:%02d", remain / 60, remain % 60)
+        }
         if task.isDoneToday() { return "—" }
         return "\(max(0, task.durationMinutes - usedTodaySeconds / 60)) 分"
     }

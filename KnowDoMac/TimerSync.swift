@@ -73,7 +73,7 @@ final class TimerSync {
             if case .number(let n)? = o[k] { return Int64(n) }
             return 0
         }
-        let st = RemoteTimerState(
+        var st = RemoteTimerState(
             taskId: o["task_id"]?.stringValue ?? "",
             phase: o["phase"]?.stringValue ?? "idle",
             startedAt: int64("started_at"),
@@ -84,6 +84,15 @@ final class TimerSync {
             pauseReason: o["pause_reason"]?.stringValue,
             pauseEmoji: o["pause_emoji"]?.stringValue,
             pauseSilent: { if case .bool(let b)? = o["pause_silent"] { return b }; return false }())
+        // 子任务态（任务十二，安卓 SbTimerSync 的 sub_* 键；老端没带 sub_index 则保持 nil）
+        if case .number(let n)? = o["sub_index"] {
+            st.subIndex = Int(n)
+            st.subId = o["sub_id"]?.stringValue
+            st.subTitle = o["sub_title"]?.stringValue
+            st.subCount = Int(int64("sub_count"))
+            st.subEndAt = int64("sub_end_at")
+            st.subRemainMs = int64("sub_remain_ms")
+        }
         TimerEngine.shared.applyRemoteTimerState(st)
     }
 }

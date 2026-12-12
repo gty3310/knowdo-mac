@@ -29,6 +29,12 @@ final class OverlayManager {
         present(TimeUpView(task: task), alarm: true)
     }
 
+    /// 子任务边界到点（任务十二）：计时不停，只弹页等用户选下一步。
+    func showSubCheck(task: TaskItem, index: Int, count: Int, subTitle: String, subMinutes: Int) {
+        present(SubCheckView(task: task, index: index, count: count, subTitle: subTitle, subMinutes: subMinutes))
+        SoundPolicy.playOnce("Glass")
+    }
+
     func showStartRemind(task: TaskItem) {
         present(StartRemindView(task: task))
     }

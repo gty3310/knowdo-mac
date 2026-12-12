@@ -7,6 +7,8 @@ extension Notification.Name {
     static let knowdoPanelExpansionChanged  = Notification.Name("knowdo.panelExpansionChanged")
     /// 计时状态变化（start/pause/reset/complete）；TimerSync 监听后推送到 Supabase
     static let knowdoTimerStateChanged      = Notification.Name("knowdo.timerStateChanged")
+    /// 任务列表变化（本机编辑或远端同步合并进来）；TimerEngine 监听后对账子任务队列（任务十二）
+    static let knowdoTasksChanged           = Notification.Name("knowdo.tasksChanged")
 }
 
 /// 设备唯一 ID，存 UserDefaults；跨设备同步 timer_state 时用于标识写入方。

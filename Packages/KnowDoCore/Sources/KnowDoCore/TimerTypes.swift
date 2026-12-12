@@ -14,6 +14,14 @@ public struct TimerSlot: Codable, Equatable {
     public var pauseSilent: Bool? = nil      // 静音：到点只发系统通知
     public var resumeFired: Bool? = nil      // 到点叫回已发出
     public var remote: Bool? = nil           // 暂停态由另一台设备镜像而来
+    // ---- 逐个子任务计时（任务十二；全在「已用秒数」坐标里，见 SubtaskTimer.swift；旧数据缺省为 nil）----
+    public var subIndex: Int? = nil          // 非 nil＝子任务模式
+    public var subId: String? = nil
+    public var subTitle: String? = nil
+    public var subCount: Int? = nil
+    public var subEndElapsed: Int? = nil     // 当前子任务在「已用秒数」到几秒时到点
+    public var subFired: Bool? = nil         // 当前子任务边界已到、检查页已弹
+    public var subSnapshot: [SubtaskSnap]? = nil   // 本轮队列按哪版子任务列表建的（安卓 sub_snap）
 
     public init(taskId: String, plannedSeconds: Int, accumulatedSeconds: Int, halfFired: Bool,
                 resumeAtMs: Int64? = nil, pauseReason: String? = nil, pauseEmoji: String? = nil,
@@ -42,6 +50,13 @@ public struct RemoteTimerState {
     public var pauseReason: String? = nil
     public var pauseEmoji: String? = nil
     public var pauseSilent: Bool = false
+    // 子任务态（老端没带 sub_index 则 subIndex = nil）
+    public var subIndex: Int? = nil
+    public var subId: String? = nil
+    public var subTitle: String? = nil
+    public var subCount: Int = 0
+    public var subEndAt: Int64 = 0       // running：当前子任务结束时刻（epoch 毫秒）
+    public var subRemainMs: Int64 = 0    // paused：当前子任务剩余毫秒
 
     public init(taskId: String, phase: String, startedAt: Int64, accumulated: Int, duration: Int,
                 updatedBy: String, updatedAt: Int64, pauseReason: String? = nil,

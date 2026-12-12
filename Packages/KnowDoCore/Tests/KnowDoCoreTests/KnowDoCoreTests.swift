@@ -1,3 +1,4 @@
+import Foundation
 import XCTest
 @testable import KnowDoCore
 
@@ -149,5 +150,65 @@ final class KnowDoCoreTests: XCTestCase {
         // 过了结束点超过 600 秒：落成到时的暂停
         XCTAssertEqual(TimerMath.remoteRunning(startedAtMs: 0, accumulated: 0, duration: 300, nowMs: 901_000),
                        .pausedAtEnd)
+    }
+
+    // MARK: - 逐个子任务计时（任务十二，Mac 专有的几处）
+
+    private let abc = [Subtask(id: "a", title: "读", minutes: 10), Subtask(id: "b", title: "写", minutes: 5),
+                       Subtask(id: "c", title: "改", minutes: 15)]
+
+    func testSubBeginAndNeedsRebuild() {
+        var s = TimerSlot(taskId: "t", plannedSeconds: 60, accumulatedSeconds: 0, halfFired: false)
+        XCTAssertTrue(SubtaskTimer.needsRebuild(s, subs: abc))           // 有子任务但不在子任务模式
+        XCTAssertFalse(SubtaskTimer.needsRebuild(s, subs: []))
+        SubtaskTimer.begin(&s, subs: abc)
+        XCTAssertEqual(s.plannedSeconds, 1800)
+        XCTAssertTrue(s.halfFired, "子任务模式不弹任务级过半")
+        XCTAssertFalse(SubtaskTimer.needsRebuild(s, subs: abc))
+        var renamed = abc; renamed[1].title = "写作"
+        XCTAssertTrue(SubtaskTimer.needsRebuild(s, subs: renamed), "改名也要重建")
+    }
+
+    func testSubAdvanceStopsAtLast() {
+        var s = TimerSlot(taskId: "t", plannedSeconds: 0, accumulatedSeconds: 0, halfFired: false)
+        SubtaskTimer.begin(&s, subs: abc)
+        XCTAssertTrue(SubtaskTimer.advance(&s, subs: abc, elapsed: 600))
+        XCTAssertTrue(SubtaskTimer.advance(&s, subs: abc, elapsed: 900))
+        XCTAssertEqual(s.subIndex, 2)
+        XCTAssertFalse(SubtaskTimer.advance(&s, subs: abc, elapsed: 1800), "最后一个不推进，交给任务结束页")
+        XCTAssertEqual(s.plannedSeconds, 1800, "推进不改任务计划总秒数")
+    }
+
+    /// Mac 加时后复位 subFired，顺延后的新边界还能再弹检查页（安卓不复位，已在 HANDOFF 报 Jarvis）。
+    func testSubExtendResetsFired() {
+        var s = TimerSlot(taskId: "t", plannedSeconds: 0, accumulatedSeconds: 0, halfFired: false)
+        SubtaskTimer.begin(&s, subs: abc)
+        s.subFired = true
+        SubtaskTimer.extend(&s, addSec: 300)
+        XCTAssertEqual(s.subFired, false)
+        XCTAssertEqual(s.subEndElapsed, 900)
+        XCTAssertEqual(s.plannedSeconds, 2100)
+    }
+
+    /// 镜像远端 running：子任务边界早已过去 600 秒以上 → 记为已弹，不补弹检查页。
+    func testSubMirrorStaleBoundaryDoesNotRefire() {
+        var s = TimerSlot(taskId: "t", plannedSeconds: 1800, accumulatedSeconds: 1500, halfFired: false)
+        var st = RemoteTimerState(taskId: "t", phase: "running", startedAt: 0, accumulated: 0, duration: 1800,
+                                  updatedBy: "", updatedAt: 0)
+        st.subIndex = 0; st.subId = "a"; st.subCount = 3; st.subEndAt = 1_000_000
+        SubtaskTimer.mirrorRunning(&s, remote: st, elapsed: 1500, nowMs: 1_000_000 + 700_000)
+        XCTAssertEqual(s.subFired, true)
+        XCTAssertEqual(s.subEndElapsed, 1500)
+        st.subEndAt = 1_000_000 + 600_000
+        SubtaskTimer.mirrorRunning(&s, remote: st, elapsed: 1500, nowMs: 1_000_000 + 700_000)
+        XCTAssertEqual(s.subFired, false, "100 秒前到点的照常补弹")
+    }
+
+    /// 旧版本持久化的槽（没有 sub_* 键）照读，且不在子任务模式。
+    func testTimerSlotDecodesWithoutSubFields() throws {
+        let json = #"{"taskId":"t","plannedSeconds":60,"accumulatedSeconds":5,"halfFired":false}"#
+        let s = try JSONDecoder().decode(TimerSlot.self, from: Data(json.utf8))
+        XCTAssertFalse(s.subActive)
+        XCTAssertNil(s.subSnapshot)
     }
 }

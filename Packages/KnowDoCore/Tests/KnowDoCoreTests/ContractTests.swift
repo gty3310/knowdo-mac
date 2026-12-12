@@ -172,4 +172,94 @@ final class ContractTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - subtask_timer（任务十二）
+
+    private func subs(_ v: JSONValue?) -> [Subtask] {
+        (v?.arrayValue ?? []).compactMap(\.objectValue).map {
+            Subtask(id: $0["id"]?.stringValue ?? "", title: $0["title"]?.stringValue ?? "",
+                    minutes: $0["minutes"]?.intValue ?? 1)
+        }
+    }
+
+    func testSubtaskTimerContract() throws {
+        try run("subtask_timer") { name, c in
+            let i = c["input"]?.objectValue ?? [:]
+            let exp = c["expected"]?.objectValue ?? [:]
+            let op = c["op"]?.stringValue ?? ""
+            let now = int64(i["now_ms"]) ?? 0
+            let total = i["total_sec"]?.intValue ?? 0
+            let isPaused = op.hasSuffix("paused")
+            // 平台中立写法 → Mac 已用坐标
+            let el: Int = isPaused
+                ? total - Int((int64(i["remain_ms"]) ?? 0) / 1000)
+                : (i["end_at"] == nil ? 0 : total - Int(((int64(i["end_at"]) ?? 0) - now) / 1000))
+            var slot = TimerSlot(taskId: "t", plannedSeconds: total, accumulatedSeconds: el, halfFired: false)
+            if let si = i["sub_index"]?.intValue ?? i["local_sub_index"]?.intValue, !op.hasPrefix("mirror") || i["local_sub_index"] != nil {
+                slot.subIndex = si
+                slot.subId = i["sub_id"]?.stringValue
+                slot.subTitle = i["sub_title"]?.stringValue ?? ""
+                slot.subCount = i["sub_count"]?.intValue ?? subs(i["snapshot"] ?? i["news"]).count
+                slot.subFired = i["sub_fired"]?.boolValue ?? false
+                slot.subEndElapsed = isPaused
+                    ? el + Int((int64(i["sub_remain_ms"]) ?? 0) / 1000)
+                    : el + Int(((int64(i["sub_end_at"]) ?? now) - now) / 1000)
+            }
+            if i["snapshot"] != nil { slot.subSnapshot = SubtaskTimer.snaps(subs(i["snapshot"])) }
+
+            var pushed: [String: Any] = [:]
+            switch op {
+            case "begin": SubtaskTimer.begin(&slot, subs: subs(i["news"]))
+            case "advance": SubtaskTimer.advance(&slot, subs: subs(i["news"]), elapsed: el)
+            case "extend": SubtaskTimer.extend(&slot, addSec: i["add_sec"]?.intValue ?? 0)
+            case "rebuild_running": _ = SubtaskTimer.rebuild(&slot, news: subs(i["news"]), elapsed: el, paused: false)
+            case "rebuild_paused": _ = SubtaskTimer.rebuild(&slot, news: subs(i["news"]), elapsed: el, paused: true)
+            case "push_running": pushed = SubtaskTimer.pushFields(slot, running: true, elapsed: el, nowMs: now)
+            case "push_paused": pushed = SubtaskTimer.pushFields(slot, running: false, elapsed: el, nowMs: now)
+            case "mirror_running", "mirror_paused":
+                var st = RemoteTimerState(taskId: "t", phase: isPaused ? "paused" : "running", startedAt: 0,
+                                          accumulated: 0, duration: total, updatedBy: "", updatedAt: 0)
+                if let si = i["sub_index"]?.intValue {
+                    st.subIndex = si
+                    st.subId = i["sub_id"]?.stringValue
+                    st.subTitle = i["sub_title"]?.stringValue
+                    st.subCount = i["sub_count"]?.intValue ?? 0
+                    st.subEndAt = int64(i["sub_end_at"]) ?? 0
+                    st.subRemainMs = int64(i["sub_remain_ms"]) ?? 0
+                }
+                if isPaused { SubtaskTimer.mirrorPaused(&slot, remote: st, accumulated: el) }
+                else { SubtaskTimer.mirrorRunning(&slot, remote: st, elapsed: el, nowMs: now) }
+            default: XCTFail("[\(name)] 不认识的 op \(op)")
+            }
+
+            if op.hasPrefix("push") {
+                func i64(_ a: Any?) -> Int64? { (a as? Int64) ?? (a as? Int).map(Int64.init) }
+                for (k, v) in exp {
+                    switch v {
+                    case .string(let s): XCTAssertEqual(pushed[k] as? String, s, "[\(name)] \(k)")
+                    default: XCTAssertEqual(i64(pushed[k]), int64(v), "[\(name)] \(k)")
+                    }
+                }
+                return
+            }
+            // Mac 已用坐标 → 平台中立写法
+            if let v = exp["sub_active"]?.boolValue { XCTAssertEqual(slot.subActive, v, "[\(name)] sub_active") }
+            if let v = exp["sub_index"]?.intValue { XCTAssertEqual(slot.subIndex, v, "[\(name)] sub_index") }
+            if let v = exp["sub_id"]?.stringValue { XCTAssertEqual(slot.subId, v, "[\(name)] sub_id") }
+            if let v = exp["sub_count"]?.intValue { XCTAssertEqual(slot.subCount, v, "[\(name)] sub_count") }
+            if let v = exp["total_sec"]?.intValue { XCTAssertEqual(slot.plannedSeconds, v, "[\(name)] total_sec") }
+            if let v = int64(exp["end_at"]) {
+                XCTAssertEqual(now + Int64(slot.plannedSeconds - el) * 1000, v, "[\(name)] end_at")
+            }
+            if let v = int64(exp["remain_ms"]) {
+                XCTAssertEqual(Int64(slot.plannedSeconds - el) * 1000, v, "[\(name)] remain_ms")
+            }
+            if let v = int64(exp["sub_end_at"]) {
+                XCTAssertEqual(slot.subEndElapsed.map { now + Int64($0 - el) * 1000 }, v, "[\(name)] sub_end_at")
+            }
+            if let v = int64(exp["sub_remain_ms"]) {
+                XCTAssertEqual(slot.subEndElapsed.map { Int64(max(0, $0 - el)) * 1000 }, v, "[\(name)] sub_remain_ms")
+            }
+        }
+    }
 }

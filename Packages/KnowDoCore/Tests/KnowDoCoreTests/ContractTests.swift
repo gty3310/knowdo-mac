@@ -262,4 +262,29 @@ final class ContractTests: XCTestCase {
             }
         }
     }
+
+    // MARK: - chat_proposal（任务十三）
+
+    func testChatProposalContract() throws {
+        try run("chat_proposal") { name, c in
+            switch c["op"]?.stringValue {
+            case "route":
+                XCTAssertEqual(ChatRouting.looksLikeTaskWork(c["input"]?.stringValue ?? ""),
+                               c["expected"]?.boolValue, "[\(name)]")
+            case "normalize":
+                let i = c["input"]?.objectValue ?? [:]
+                let refs = i["refs"]?.objectValue ?? [:]
+                let existing = Set((i["existing"]?.arrayValue ?? []).compactMap(\.stringValue))
+                let mapped = ChatProposal.mapRef(i["proposal"]?.objectValue ?? [:]) { refs[String($0)]?.stringValue }
+                let out = ChatProposal.normalize(mapped) { existing.contains($0) }
+                guard let exp = c["expected"]?.objectValue else {
+                    XCTAssertNil(out, "[\(name)] 应判不合法"); return
+                }
+                guard let out else { XCTFail("[\(name)] 不该判不合法"); return }
+                for (k, v) in exp { XCTAssertEqual(out[k], v, "[\(name)] \(k)") }
+            default:
+                XCTFail("[\(name)] 不认识的 op")
+            }
+        }
+    }
 }

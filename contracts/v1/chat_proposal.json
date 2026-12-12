@@ -1,0 +1,49 @@
+{
+  "suite": "chat_proposal",
+  "description": "聊天机器人 v1（任务十三）的客户端口径：route＝这句话是否先走任务 Agent（looksLikeTaskWork）；normalize＝任务 Agent 回来的提案先把 ref 映射成 taskId（refs：序号→真实 id；existing：本机仍在的任务 id），再过本地规范化，expected 为规范化结果（null＝不合法、退回普通聊天）。只比 expected 列出的键；expected 为 null 时要求整体为 null。",
+  "android_ref": "ChatPanel.looksLikeTaskWork / agentReply.onProposal / normalizeProposal / normalizeBatch",
+  "cases": [
+    {"name": "route_create_keyword", "status": "agreed", "op": "route", "input": "帮我新建一个写周报的任务", "expected": true},
+    {"name": "route_add_minutes", "status": "agreed", "op": "route", "input": "给它加15分钟", "expected": true},
+    {"name": "route_add_half_hour_chinese_numeral", "status": "agreed", "op": "route", "input": "多给半小时吧", "expected": true},
+    {"name": "route_english_reschedule", "status": "agreed", "op": "route", "input": "Please reschedule my reading", "expected": true},
+    {"name": "route_small_talk", "status": "agreed", "op": "route", "input": "今天好累，有点不想动", "expected": false},
+
+    {"name": "create_ok", "status": "agreed", "op": "normalize",
+     "input": {"proposal": {"action": "create", "title": "写周报", "durationMinutes": 45, "priority": "must"}, "refs": {}, "existing": []},
+     "expected": {"action": "create", "title": "写周报", "durationMinutes": 45, "priority": "must"}},
+    {"name": "create_blank_title_rejected", "status": "agreed", "op": "normalize",
+     "input": {"proposal": {"action": "create", "title": "  "}, "refs": {}, "existing": []},
+     "expected": null},
+    {"name": "update_ref_mapped_to_task_id", "status": "agreed", "op": "normalize",
+     "input": {"proposal": {"action": "update", "ref": 2, "durationMinutes": 60}, "refs": {"1": "id-a", "2": "id-b"}, "existing": ["id-a", "id-b"]},
+     "expected": {"action": "update", "taskId": "id-b", "durationMinutes": 60}},
+    {"name": "update_ref_unknown_rejected", "status": "agreed", "op": "normalize",
+     "input": {"proposal": {"action": "update", "ref": 9, "title": "新名字"}, "refs": {"1": "id-a"}, "existing": ["id-a"]},
+     "expected": null},
+    {"name": "delete_target_gone_rejected", "status": "agreed", "op": "normalize",
+     "input": {"proposal": {"action": "delete", "ref": 1}, "refs": {"1": "id-a"}, "existing": []},
+     "expected": null},
+    {"name": "unknown_action_becomes_update", "status": "agreed", "op": "normalize",
+     "input": {"proposal": {"action": "edit", "ref": 1, "priority": "leisure"}, "refs": {"1": "id-a"}, "existing": ["id-a"]},
+     "expected": {"action": "update", "taskId": "id-a", "priority": "leisure"}},
+    {"name": "batch_defaults_and_skipped", "status": "agreed", "op": "normalize",
+     "note": "第 2 件没标题进 skipped；第 1 件优先级不认识删掉并记 _defaults；第 3 件 weekly 没星期几删 repeat、没时长也没子任务记 _defaults；第 4 件 weekly 合法、assignee:ai 原样带（Mac 应用时不落、卡上提示去手机设）。",
+     "input": {"proposal": {"action": "create_batch", "tasks": [
+         {"title": "跑步", "durationMinutes": 30, "priority": "urgent"},
+         {"title": " "},
+         {"title": "背单词", "repeat": "weekly", "repeatWeekdays": []},
+         {"title": "整理照片", "durationMinutes": 20, "priority": "leisure", "repeat": "weekly", "repeatWeekdays": [6, 7, 6], "assignee": "ai"}
+       ]}, "refs": {}, "existing": []},
+     "expected": {"action": "create_batch",
+       "tasks": [
+         {"title": "跑步", "durationMinutes": 30, "_defaults": ["priority"]},
+         {"title": "背单词", "_defaults": ["priority", "durationMinutes", "repeat"]},
+         {"title": "整理照片", "durationMinutes": 20, "priority": "leisure", "repeat": "weekly", "repeatWeekdays": [6, 7], "assignee": "ai"}
+       ],
+       "skipped": [{"index": 2, "title": "", "reason": "no_title"}]}},
+    {"name": "batch_all_blank_rejected", "status": "agreed", "op": "normalize",
+     "input": {"proposal": {"action": "create_batch", "tasks": [{"title": ""}]}, "refs": {}, "existing": []},
+     "expected": null}
+  ]
+}

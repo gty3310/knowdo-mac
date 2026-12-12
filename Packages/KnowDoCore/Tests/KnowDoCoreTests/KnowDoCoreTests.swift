@@ -211,4 +211,115 @@ final class KnowDoCoreTests: XCTestCase {
         XCTAssertFalse(s.subActive)
         XCTAssertNil(s.subSnapshot)
     }
+
+    // MARK: - 聊天机器人 v1（任务十三）
+
+    func testSSEParser() {
+        var p = SSEParser()
+        let lines = [
+            "event: meta",
+            #"data: {"knowdo_meta":{"model":"qwen/qwen3"}}"#,
+            "",
+            #"data: {"choices":[{"delta":{"content":"你好"}}]}"#,
+            "data: {坏 chunk",
+            #"data: {"choices":[{"delta":{"content":"，Ti"}}]}"#,
+            #"data: {"knowdo_meta":{"model":"another"}}"#,
+            "data: [DONE]",
+        ]
+        var events: [SSEParser.Event] = []
+        for l in lines { if let e = p.feed(l) { events.append(e) } }
+        XCTAssertEqual(events, [.model("qwen/qwen3"), .delta("你好"), .delta("，Ti"), .done])
+        XCTAssertEqual(p.text, "你好，Ti")
+        XCTAssertEqual(p.model, "qwen/qwen3")
+        XCTAssertTrue(p.sawDone)
+    }
+
+    func testTaskAgentReplyParse() {
+        func d(_ s: String) -> Data { Data(s.utf8) }
+        XCTAssertEqual(TaskAgentReply.parse(status: 404, body: Data()), .fallback(why: "not_deployed", notDeployed: true))
+        XCTAssertEqual(TaskAgentReply.parse(status: 502, body: d("<html>")), .fallback(why: "http_502", notDeployed: false))
+        XCTAssertEqual(TaskAgentReply.parse(status: 200, body: d(#"{"ok":false,"reason":"invalid_twice"}"#)),
+                       .fallback(why: "invalid_twice", notDeployed: false))
+        XCTAssertEqual(TaskAgentReply.parse(status: 200, body: d(#"{"ok":true,"model":"m","action":"none","reply":""}"#)),
+                       .notTask(model: "m"))
+        XCTAssertEqual(TaskAgentReply.parse(status: 200, body: d(#"{"ok":true,"model":"m","action":"ask_clarify","reply":"哪一件？","candidates":[1]}"#)),
+                       .clarify(model: "m", reply: "哪一件？"))
+        XCTAssertEqual(TaskAgentReply.parse(status: 200, body: d(#"{"ok":true,"model":"m","action":"create","reply":"好","proposal":{"action":"create","title":"跑步"}}"#)),
+                       .proposal(model: "m", reply: "好", proposal: ["action": .string("create"), "title": .string("跑步")]))
+    }
+
+    func testApplyFieldsCreateAndUpdate() {
+        var t = TaskItem.createNew(title: "写周报")
+        var n = 0
+        let gave = ChatProposal.applyFields(to: &t, [
+            "title": .string("别的名字"), "priority": .string("important"), "repeat": .string("weekly"),
+            "nextStartAt": .string("2026-12-15T09:30"),
+            "subtasks": .array([.object(["title": .string("列提纲"), "minutes": .number(10)]),
+                                .object(["title": .string("成稿"), "minutes": .number(20)])]),
+            "durationMinutes": .number(99),
+        ], creating: true, newSubtaskId: { n += 1; return "s\(n)" })
+        XCTAssertTrue(gave)
+        XCTAssertEqual(t.title, "写周报", "新建不吃 title 覆盖（标题在 createNew 时给）")
+        XCTAssertEqual(t.priority, "important")
+        XCTAssertEqual(t.repeatMode, "none", "weekly 不落")
+        XCTAssertEqual(t.durationMinutes, 30, "有子任务时总时长＝子任务之和")
+        XCTAssertEqual(t.subtasks.map(\.id), ["s1", "s2"])
+        XCTAssertEqual(t.deadline, "2026-12-15", "非重复任务截止跟到开始那天")
+
+        let old = ChatProposal.snapshotFields(of: t)
+        ChatProposal.applyFields(to: &t, ["title": .string("周报 v2"), "durationMinutes": .number(90)], creating: false)
+        XCTAssertEqual(t.title, "周报 v2")
+        XCTAssertEqual(t.durationMinutes, 30, "有子任务时不单改时长")
+        ChatProposal.restoreFields(old, to: &t)
+        XCTAssertEqual(t.title, "写周报")
+
+        var daily = TaskItem.createNew(title: "背单词")
+        ChatProposal.applyFields(to: &daily, ["repeat": .string("daily"), "deadline": .string("2026-12-20"),
+                                              "durationMinutes": .number(15)], creating: true)
+        XCTAssertEqual(daily.repeatMode, "daily")
+        XCTAssertNil(daily.deadline, "每日任务不带单日截止")
+        XCTAssertEqual(daily.durationMinutes, 15)
+        XCTAssertEqual(ChatProposal.phoneOnlyNotes(["repeat": .string("weekly"), "assignee": .string("ai")]),
+                       ["每周重复请在手机上设", "交给 AI 请在手机上设"])
+    }
+
+    func testRestoreClearsSubtasksThatDidNotExist() {
+        var t = TaskItem.createNew(title: "a")
+        let old = ChatProposal.snapshotFields(of: t)
+        ChatProposal.applyFields(to: &t, ["subtasks": .array([.object(["title": .string("x"), "minutes": .number(5)])])],
+                                 creating: false)
+        XCTAssertEqual(t.subtasks.count, 1)
+        ChatProposal.restoreFields(old, to: &t)
+        XCTAssertEqual(t.subtasks.count, 0)
+        XCTAssertEqual(t.extras["subtasks"], .array([]), "写空数组，云端那列才会被清空")
+    }
+
+    func testCanUndoUpdate() {
+        let applied: Int64 = 1_000_000
+        XCTAssertTrue(ChatProposal.canUndoUpdate(appliedAtMs: applied, recordedUpdatedAtMs: 5,
+                                                 currentUpdatedAtMs: 5, nowMs: applied + 60_000))
+        XCTAssertFalse(ChatProposal.canUndoUpdate(appliedAtMs: applied, recordedUpdatedAtMs: 5,
+                                                  currentUpdatedAtMs: 6, nowMs: applied + 60_000), "之后又被改过")
+        XCTAssertFalse(ChatProposal.canUndoUpdate(appliedAtMs: applied, recordedUpdatedAtMs: 5,
+                                                  currentUpdatedAtMs: 5, nowMs: applied + 31 * 60_000), "过了 30 分钟")
+        XCTAssertFalse(ChatProposal.canUndoUpdate(appliedAtMs: applied, recordedUpdatedAtMs: 5,
+                                                  currentUpdatedAtMs: nil, nowMs: applied), "任务没了")
+    }
+
+    func testBatchOverflowGoesToSkipped() {
+        let items = (1...32).map { JSONValue.object(["title": .string("t\($0)"), "durationMinutes": .number(10)]) }
+        let out = ChatProposal.normalizeBatch(["action": .string("create_batch"), "tasks": .array(items)])
+        XCTAssertEqual(out?["tasks"]?.arrayValue?.count, 30)
+        XCTAssertEqual(out?["skipped"]?.arrayValue?.count, 2)
+        XCTAssertEqual(out?["skipped"]?.arrayValue?.first?.objectValue?["reason"], .string("overflow"))
+    }
+
+    func testChatMessageRoundTrip() throws {
+        var m = ChatMessage(role: "assistant", text: "好", atMs: 1)
+        m.proposal = ["action": .string("create"), "title": .string("跑步")]
+        m.propState = .applied
+        m.createdIds = ["x"]
+        let back = try JSONDecoder().decode(ChatMessage.self, from: JSONEncoder().encode(m))
+        XCTAssertEqual(back, m)
+    }
 }
